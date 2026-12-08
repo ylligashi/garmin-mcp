@@ -16,11 +16,11 @@ export function summarize(values: ReadonlyArray<number | null | undefined>, deci
   if (present.length === 0) {
     return { count: 0, missing: values.length, mean: null, min: null, max: null };
   }
-  const sum = present.reduce((a, b) => a + b, 0);
+  const total = present.reduce((a, b) => a + b, 0);
   return {
     count: present.length,
     missing: values.length - present.length,
-    mean: round(sum / present.length, decimals),
+    mean: round(total / present.length, decimals),
     min: Math.min(...present),
     max: Math.max(...present),
   };

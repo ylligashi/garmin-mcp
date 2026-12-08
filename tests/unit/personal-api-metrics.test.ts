@@ -49,7 +49,7 @@ function provider(routes: Record<string, (url: URL) => Response>) {
     if (url.pathname === TOKEN_PATH) return Promise.resolve(new Response(TOKEN));
     urls.push(url);
     const match = Object.keys(routes)
-      .sort((a, b) => b.length - a.length)
+      .toSorted((a, b) => b.length - a.length)
       .find((prefix) => url.pathname.startsWith(prefix));
     return Promise.resolve(match ? routes[match]!(url) : new Response(null, { status: 404 }));
   }) as unknown as typeof fetch;
@@ -147,7 +147,11 @@ describe('PersonalApiProvider metrics', () => {
           : new Response(null, { status: 204 }),
     });
     const days = await p.getHeartRate(q);
-    expect(urls.map((u) => u.searchParams.get('date')).sort()).toEqual(['2026-11-29', '2026-11-30', '2026-12-01']);
+    expect(urls.map((u) => u.searchParams.get('date') ?? '').toSorted()).toEqual([
+      '2026-11-29',
+      '2026-11-30',
+      '2026-12-01',
+    ]);
     expect(days).toEqual([{ date: '2026-12-01', restingBpm: 51, averageBpm: 60, minBpm: 46, maxBpm: 141 }]);
     heartRateDaySchema.parse(days[0]);
   });

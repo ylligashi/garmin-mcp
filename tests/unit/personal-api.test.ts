@@ -211,7 +211,7 @@ describe('PersonalApiProvider', () => {
 
   it('advertises every metric and reports real data', () => {
     const { p } = provider(standardHandler());
-    expect([...p.capabilities].sort()).toEqual([...METRICS].sort());
+    expect([...p.capabilities].toSorted()).toEqual([...METRICS].toSorted());
     expect(p.synthetic).toBe(false);
   });
 

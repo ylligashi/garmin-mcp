@@ -876,11 +876,9 @@ export class HealthService {
     const daysGoalMet = days.filter((d) => d.intakeMl !== null && d.goalMl !== null && d.intakeMl >= d.goalMl).length;
     return {
       ...env,
-      warnings: [
-        ...env.warnings.map((w) =>
-          w.includes('requested days have no data') ? `${w} Hydration is only recorded on days you log it.` : w,
-        ),
-      ],
+      warnings: env.warnings.map((w) =>
+        w.includes('requested days have no data') ? `${w} Hydration is only recorded on days you log it.` : w,
+      ),
       data: { ...env.data, totalIntakeMl: sum(days.map((d) => d.intakeMl)), daysGoalMet },
     };
   }

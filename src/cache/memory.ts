@@ -36,7 +36,7 @@ export class MemoryCache {
   }
 
   // Heterogeneous cache: callers own the key-to-type mapping.
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
   get<V>(key: string): V | undefined {
     const entry = this.entries.get(key);
     if (!entry) return undefined;

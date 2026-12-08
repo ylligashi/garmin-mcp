@@ -518,7 +518,7 @@ export class MockGarminProvider implements GarminProvider {
           maxHeartRateBpm,
         }),
       )
-      .sort((a, b) => b.startTime.localeCompare(a.startTime));
+      .toSorted((a, b) => b.startTime.localeCompare(a.startTime));
     const items = all.slice(q.offset, q.offset + q.limit);
     return { items, total: all.length, hasMore: q.offset + items.length < all.length };
   }

@@ -104,7 +104,7 @@ export function readings(
     const timestamp = typeof t === 'number' || typeof t === 'string' ? toIsoInstant(t) : null;
     if (timestamp) out.push({ timestamp, value: v });
   }
-  return out.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  return out.toSorted((a, b) => a.timestamp.localeCompare(b.timestamp));
 }
 
 function extremes(samples: Sample[]): { min: number | null; max: number | null } {
@@ -422,7 +422,7 @@ export function mapFitnessAge(date: string, raw: z.infer<typeof upstreamFitnessA
       stale: c.stale ?? null,
       lastMeasurementDate: c.lastMeasurementDate ?? null,
     }))
-    .sort((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity));
+    .toSorted((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity));
   const result: FitnessAge = {
     date,
     fitnessAge: positive(raw.fitnessAge),
@@ -637,7 +637,7 @@ function macros(m: z.infer<typeof upstreamMacros>): NutritionDay['totals'] {
 
 export function mapNutrition(date: string, raw: z.infer<typeof upstreamNutrition>): NutritionDay | null {
   const meals = parseEach(raw.mealDetails, upstreamMeal)
-    .sort((a, b) => (a.meal?.displayOrder ?? Infinity) - (b.meal?.displayOrder ?? Infinity))
+    .toSorted((a, b) => (a.meal?.displayOrder ?? Infinity) - (b.meal?.displayOrder ?? Infinity))
     .map((m) => ({
       name: text(m.meal?.mealName) ?? text(m.meal?.defaultMealName),
       totals: macros(m.mealNutritionContent),
@@ -800,7 +800,7 @@ function goalKg(v: number | null | undefined): number | null {
 function effectiveOn<T extends { startDate?: unknown; endDate?: unknown }>(items: T[], date: string): T | undefined {
   const sorted = items
     .map((item) => ({ item, start: toLocalDate(item.startDate) ?? '', end: toLocalDate(item.endDate) }))
-    .sort((a, b) => b.start.localeCompare(a.start));
+    .toSorted((a, b) => b.start.localeCompare(a.start));
   return (sorted.find((e) => e.start <= date && (e.end === null || e.end >= date)) ?? sorted[0])?.item;
 }
 

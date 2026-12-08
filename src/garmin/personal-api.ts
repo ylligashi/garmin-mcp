@@ -220,7 +220,7 @@ export interface PersonalApiProviderOptions {
 
 /** Runs `fn` over `items` with at most `limit` in flight, preserving order. */
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length);
+  const out: R[] = [];
   let next = 0;
   const worker = async (): Promise<void> => {
     while (next < items.length) {
@@ -347,7 +347,7 @@ export class PersonalApiProvider implements GarminProvider {
         if (hasValues(mapped)) out.push(mapped);
       }
     }
-    return out.sort((a, b) => a.date.localeCompare(b.date));
+    return out.toSorted((a, b) => a.date.localeCompare(b.date));
   }
 
   getDailySummaries(query: DayQuery): Promise<DailySummary[]> {
@@ -448,7 +448,7 @@ export class PersonalApiProvider implements GarminProvider {
       schema: upstreamWeight,
       map: mapWeight,
     });
-    return measurements.sort(
+    return measurements.toSorted(
       (a, b) => a.date.localeCompare(b.date) || (a.timestamp ?? '').localeCompare(b.timestamp ?? ''),
     );
   }
@@ -519,7 +519,7 @@ export class PersonalApiProvider implements GarminProvider {
       .map((item) => upstreamFitnessAge.safeParse(item))
       .filter((r) => r.success)
       .map((r) => r.data)
-      .sort((a, b) => (toIsoInstant(b.lastUpdated) ?? '').localeCompare(toIsoInstant(a.lastUpdated) ?? ''));
+      .toSorted((a, b) => (toIsoInstant(b.lastUpdated) ?? '').localeCompare(toIsoInstant(a.lastUpdated) ?? ''));
     const latest = parsed[0];
     return latest ? mapFitnessAge(date, latest) : null;
   }
@@ -570,7 +570,7 @@ export class PersonalApiProvider implements GarminProvider {
       if (set) sets.push(set);
     }
     const rank = (s: HeartRateZoneSet) => (s.sport === 'default' ? 0 : 1);
-    return sets.sort((a, b) => rank(a) - rank(b) || a.sport.localeCompare(b.sport));
+    return sets.toSorted((a, b) => rank(a) - rank(b) || a.sport.localeCompare(b.sport));
   }
 
   async getSpo2(date: string, options: { signal?: AbortSignal } = {}): Promise<Spo2Day | null> {
@@ -611,7 +611,7 @@ export class PersonalApiProvider implements GarminProvider {
       schema: upstreamWellnessActivity,
       map: mapWellnessActivity,
     });
-    return activities.sort(
+    return activities.toSorted(
       (a, b) => a.date.localeCompare(b.date) || (a.startTime ?? '').localeCompare(b.startTime ?? ''),
     );
   }

@@ -24,7 +24,7 @@ describe('MCP server (in-memory)', () => {
   it('lists read-only tools with schemas', async () => {
     const c = await connect();
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual([
+    expect(tools.map((t) => t.name).toSorted()).toEqual([
       'get_activities',
       'get_activity_details',
       'get_body_battery',
@@ -59,7 +59,7 @@ describe('MCP server (in-memory)', () => {
   it('only registers tools the provider supports', async () => {
     const c = await connect(new MockGarminProvider({ capabilities: ['steps', 'sleep'] }));
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(['get_sleep', 'get_sleep_patterns', 'get_steps']);
+    expect(tools.map((t) => t.name).toSorted()).toEqual(['get_sleep', 'get_sleep_patterns', 'get_steps']);
   });
 
   it('returns structured content for a valid call', async () => {

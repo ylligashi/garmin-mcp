@@ -31,7 +31,7 @@ No gate blocks the design. Implementation continued as the specification allows:
 2. **Stateless Streamable HTTP with JSON responses.** No sessions and no server-side state, so restarts are harmless. Only `POST /mcp` is served; `GET`/`DELETE` return 405.
 3. **Resource server only.** The app validates JWT access tokens through issuer discovery or `AUTH_JWKS_URL`. It checks issuer, audience, expiry, asymmetric algorithms, and an allowlisted subject. Users and clients are managed by an external authorization server.
 4. **Hono 4** (4.13.23), because the MCP adapters need `hono@^4` and 5.0.0 was too new.
-5. **TypeScript 6.0**, because typescript-eslint supports `<6.1`.
+5. **TypeScript 7** (the native compiler) with **oxlint** and its type-aware rules (`oxlint-tsgolint`). The project first used TypeScript 6.0 with typescript-eslint, which did not support newer TypeScript versions.
 6. **Node 24 LTS** as the runtime and Docker base.
 7. **Exact dependency versions** with a frozen lockfile. pnpm's `minimumReleaseAge` policy blocks packages that have only just been published.
 8. **Fail closed.** Remote mode will not start without https `PUBLIC_BASE_URL` and `AUTH_ISSUER` plus `AUTH_ALLOWED_SUBJECT`. Local stdio opens no network listener.

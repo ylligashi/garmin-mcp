@@ -24,4 +24,5 @@ All notable changes are documented here. This project follows [Semantic Versioni
 
 ### Changed
 
+- Linting moved from ESLint to oxlint with type-aware rules, and the compiler from TypeScript 6.0 to TypeScript 7.
 - The upstream HTTP client treats an empty JSON response (for example HTTP 204) as "no data" instead of an error.

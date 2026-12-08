@@ -143,8 +143,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     }
   }
   if (!e.AUTH_ISSUER) issues.push('AUTH_ISSUER is required for streamable-http.');
-  else if (!/^https:\/\//.test(e.AUTH_ISSUER)) issues.push('AUTH_ISSUER must be an https URL.');
-  if (e.AUTH_JWKS_URL && !/^https:\/\//.test(e.AUTH_JWKS_URL)) issues.push('AUTH_JWKS_URL must be an https URL.');
+  else if (!e.AUTH_ISSUER.startsWith('https://')) issues.push('AUTH_ISSUER must be an https URL.');
+  if (e.AUTH_JWKS_URL && !e.AUTH_JWKS_URL.startsWith('https://')) issues.push('AUTH_JWKS_URL must be an https URL.');
   if (e.AUTH_ALLOWED_SUBJECT.length === 0) {
     issues.push('AUTH_ALLOWED_SUBJECT is required for streamable-http (the subject claim of your own account).');
   }

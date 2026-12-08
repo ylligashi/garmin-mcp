@@ -13,7 +13,7 @@ export interface DateRange {
 export function isValidTimeZone(timeZone: string): boolean {
   if (!timeZone) return false;
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone });
+    new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions();
     return true;
   } catch {
     return false;
