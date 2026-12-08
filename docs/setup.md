@@ -17,9 +17,33 @@ If you only want to use the server on your own computer with a client that suppo
 ## What you need
 
 - A Garmin Connect account with a device that syncs to it.
-- [Node.js](https://nodejs.org/en/download) 24 or later. Then run `corepack enable`, which installs the pnpm version this project pins.
-- `git`, and a terminal. The commands below are for macOS or Linux with zsh or bash.
+- [Node.js](https://nodejs.org/en/download) 24 or later, and [Git](https://git-scm.com/downloads).
+- A terminal: Terminal on macOS, any shell on Linux, or **PowerShell** on Windows.
 - For remote use: a [WorkOS](https://workos.com) account, a [Fly.io](https://fly.io/app/sign-up) account with a payment card, and an MCP client that supports remote servers (custom connectors). Support for remote MCP servers varies by client and plan.
+
+Install Node.js and Git if you do not have them yet:
+
+| System  | Commands                                                                                                                                                                                                                  |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS   | `brew install node git`, or the installers from [nodejs.org](https://nodejs.org/en/download) and [git-scm.com](https://git-scm.com/downloads)                                                                             |
+| Linux   | Git from your package manager (`sudo apt install git`, `sudo dnf install git`). Node.js 24+ from [nodejs.org](https://nodejs.org/en/download), which lists nvm and other options; distribution packages are often too old |
+| Windows | `winget install OpenJS.NodeJS.LTS Git.Git` in PowerShell, then open a new PowerShell window                                                                                                                               |
+
+Then check the versions and turn on pnpm. Corepack installs the pnpm version this project pins. Node.js 25 and later no longer include Corepack; if `corepack` is not found, run `npm install -g corepack` first.
+
+```sh
+node --version
+git --version
+corepack enable
+```
+
+On Windows, if PowerShell refuses to run `npm`, `npx` or `pnpm` with "running scripts is disabled on this system", allow local scripts for your user once:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+**How commands are shown.** Commands that differ by system have a **macOS and Linux** block (bash or zsh) and a **Windows** block (PowerShell). Commands without a label work the same everywhere. Windows users can also use [WSL](https://learn.microsoft.com/windows/wsl/install) and follow the Linux commands.
 
 **Tip for zsh users:** paste commands without trailing `# comments`. Interactive zsh does not treat `#` as a comment by default, so the comment is passed to the command as arguments and it fails with a confusing error.
 
@@ -70,13 +94,25 @@ Clone the repository (use the clone URL from the green **Code** button on its Gi
 ```sh
 git clone <repo-url> garmin-mcp
 cd garmin-mcp
-corepack enable
 pnpm install --frozen-lockfile
 pnpm build
+```
+
+Create your settings file from the example:
+
+macOS and Linux:
+
+```sh
 cp .env.example .env
 ```
 
-Open `.env` in a text editor and set these three lines. Leave everything else as it is for now:
+Windows (PowerShell):
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Open `.env` in a text editor (for example `nano .env` on Linux, `open -e .env` on macOS, or `notepad .env` on Windows) and set these three lines. Leave everything else as it is for now:
 
 ```
 GARMIN_PROVIDER=garmin
@@ -91,15 +127,32 @@ TZ=<your IANA time zone, for example Europe/Oslo>
 `TZ` decides which local day "today" and "last night" mean. Use the IANA name, not an abbreviation such as `CET`:
 
 - macOS: run `readlink /etc/localtime` and use the part after `zoneinfo/`, for example `Europe/Oslo`.
-- Linux: run `timedatectl show -p Timezone --value`.
+- Linux: run `timedatectl show -p Timezone --value`, or `cat /etc/timezone` where `timedatectl` is not available.
+- Windows: Windows uses its own names (such as `W. Europe Standard Time`). In PowerShell 7 or later, this prints the IANA name:
+
+  ```powershell
+  $iana = $null; [System.TimeZoneInfo]::TryConvertWindowsIdToIanaId((Get-TimeZone).Id, [ref]$iana) | Out-Null; $iana
+  ```
+
+  In the older Windows PowerShell 5.1, run `(Get-TimeZone).Id` and look up the IANA name in the list below.
+
 - Or pick yours from the [list of IANA time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones).
 
 ### Check that real data comes back
 
-Use `$PWD` so the path is absolute. A relative `--env-file` path fails with `.env: not found`, because the Inspector starts the server from another directory:
+Run this from the `garmin-mcp` folder. It uses `$PWD` so the path is absolute; a relative `--env-file` path fails with `.env: not found`, because the Inspector starts the server from another directory.
+
+macOS and Linux:
 
 ```sh
 npx @modelcontextprotocol/inspector --cli node --env-file="$PWD/.env" dist/index.js \
+  --method tools/call --tool-name get_daily_summary --tool-arg date=YYYY-MM-DD
+```
+
+Windows (PowerShell):
+
+```powershell
+npx @modelcontextprotocol/inspector --cli node --env-file="$PWD\.env" dist\index.js `
   --method tools/call --tool-name get_daily_summary --tool-arg date=YYYY-MM-DD
 ```
 
@@ -125,6 +178,8 @@ Point your client at the built server and the same file. Use absolute paths:
 }
 ```
 
+Absolute paths look like `/Users/<you>/garmin-mcp/...` on macOS, `/home/<you>/garmin-mcp/...` on Linux, and `C:/Users/<you>/garmin-mcp/...` on Windows. On Windows, use forward slashes as shown, or double every backslash (`C:\\Users\\...`), because a single backslash is not valid in JSON. Run `pwd` in the `garmin-mcp` folder to see its path.
+
 That is all you need for local use. The rest of this guide is for remote access.
 
 ## Part 3: Set up sign-in with WorkOS AuthKit
@@ -144,14 +199,31 @@ The server never handles passwords. It only accepts access tokens signed by an a
 
 ## Part 4: Deploy to Fly.io
 
-1. **Create a Fly.io account** at [fly.io/app/sign-up](https://fly.io/app/sign-up), then install the CLI and sign in:
+1. **Create a Fly.io account** at [fly.io/app/sign-up](https://fly.io/app/sign-up), then install the CLI ([install guide](https://docs.fly.io/flyctl/install/)):
+
+   macOS:
 
    ```sh
    brew install flyctl
-   fly auth login
    ```
 
-   Without Homebrew, use `curl -L https://fly.io/install.sh | sh` and add the lines it prints to your shell profile ([install guide](https://docs.fly.io/flyctl/install/)).
+   Linux, or macOS without Homebrew. Add the lines the script prints to your shell profile (`~/.bashrc` or `~/.zshrc`), then open a new terminal:
+
+   ```sh
+   curl -L https://fly.io/install.sh | sh
+   ```
+
+   Windows (PowerShell). Open a new PowerShell window afterwards. If `pwsh` is not found, use `powershell` instead:
+
+   ```powershell
+   pwsh -Command "iwr https://fly.io/install.ps1 -useb | iex"
+   ```
+
+   Then sign in. This opens a browser:
+
+   ```sh
+   fly auth login
+   ```
 
 2. **Add a payment card** on the billing page of your organization: [fly.io/dashboard/personal/billing](https://fly.io/dashboard/personal/billing). Without one, trial machines are stopped after a few minutes and your client will see the server disappear. With a card, Fly includes $5 of usage a month, which covers one small machine. That allowance is **not** a spending cap; see [fly-io.md](deployment/fly-io.md) for keeping costs down.
 
@@ -163,8 +235,16 @@ The server never handles passwords. It only accepts access tokens signed by an a
 
 4. **Create your deployment config** from the template. Your copy is gitignored:
 
+   macOS and Linux:
+
    ```sh
    cp fly.toml.example fly.toml
+   ```
+
+   Windows (PowerShell):
+
+   ```powershell
+   Copy-Item fly.toml.example fly.toml
    ```
 
    Edit `fly.toml` and set:
@@ -183,9 +263,19 @@ The server never handles passwords. It only accepts access tokens signed by an a
 
 5. **Store the two secrets.** The first line copies the key from your local `.env` without printing it. In the second line, replace the **whole** placeholder with the `user_…` id from Part 3, step 6. A common mistake is to leave the placeholder in place, after which every request is refused with "subject not allowlisted".
 
+   macOS and Linux:
+
    ```sh
    grep '^GARMIN_API_KEY=' .env | fly secrets import --stage
    printf 'AUTH_ALLOWED_SUBJECT=%s\n' 'REPLACE_WITH_YOUR_user_ID' | fly secrets import --stage
+   fly secrets list
+   ```
+
+   Windows (PowerShell):
+
+   ```powershell
+   Select-String -Path .env -Pattern '^GARMIN_API_KEY=' | ForEach-Object Line | fly secrets import --stage
+   'AUTH_ALLOWED_SUBJECT=REPLACE_WITH_YOUR_user_ID' | fly secrets import --stage
    fly secrets list
    ```
 
@@ -196,9 +286,22 @@ The server never handles passwords. It only accepts access tokens signed by an a
    ```sh
    fly deploy --ha=false
    fly status
+   ```
+
+   Then check the endpoints. macOS and Linux:
+
+   ```sh
    curl https://<app>.fly.dev/health
    curl -i -X POST https://<app>.fly.dev/mcp
    curl https://<app>.fly.dev/.well-known/oauth-protected-resource/mcp
+   ```
+
+   Windows (PowerShell). Type `curl.exe`, because plain `curl` in Windows PowerShell is a different command with other options:
+
+   ```powershell
+   curl.exe https://<app>.fly.dev/health
+   curl.exe -i -X POST https://<app>.fly.dev/mcp
+   curl.exe https://<app>.fly.dev/.well-known/oauth-protected-resource/mcp
    ```
 
    Expected:
@@ -235,7 +338,9 @@ Changing a secret restarts the machine automatically. Changing `fly.toml` needs 
 - **Replace the Garmin key** (before it expires, or after Garmin's reminder email):
   1. On [connect.garmin.com/app/settings/personalApiToken](https://connect.garmin.com/app/settings/personalApiToken), delete the current key, then create a new one. Only one key can exist at a time, so the server stops working until the next two steps are done.
   2. Put the new key in `.env`.
-  3. Run `grep '^GARMIN_API_KEY=' .env | fly secrets import`. The machine restarts with the new key.
+  3. Import it. The machine restarts with the new key.
+     - macOS and Linux: `grep '^GARMIN_API_KEY=' .env | fly secrets import`
+     - Windows (PowerShell): `Select-String -Path .env -Pattern '^GARMIN_API_KEY=' | ForEach-Object Line | fly secrets import`
 - **Pause:** `fly scale count 0`. **Remove everything:** `fly apps destroy <app>`, delete the WorkOS environment, and delete the Garmin key.
 - **Costs:** watch usage on [fly.io/dashboard/personal/billing](https://fly.io/dashboard/personal/billing). The monthly allowance is not a spending cap.
 
