@@ -15,35 +15,39 @@ To cut cost, set `auto_stop_machines = "stop"` and `min_machines_running = 0`. T
 
 ## Steps
 
-1. Install `flyctl` and run `fly auth login`.
-2. Copy the template; your copy is gitignored:
+1. Install `flyctl` (`brew install flyctl` on macOS) and run `fly auth login`.
+2. Reserve an app name. This creates an empty app and starts nothing:
+
+   ```sh
+   fly apps create <app>
+   ```
+
+3. Configure OAuth first ([authentication.md](../authentication.md)), using `https://<app>.fly.dev/mcp` as the resource indicator.
+4. Copy the template (your copy is gitignored), then set the app name, `PUBLIC_BASE_URL=https://<app>.fly.dev`, `AUTH_ISSUER`, `TZ` and `GARMIN_PROVIDER = "garmin"`:
 
    ```sh
    cp fly.toml.example fly.toml
-   # edit: app name, PUBLIC_BASE_URL=https://<app>.fly.dev, AUTH_ISSUER, TZ
-   fly launch --no-deploy --copy-config
    ```
 
-3. Set secrets without exposing them in shell history:
+5. Store secrets without printing them or leaving them in shell history. The first command reads the key line from your local `.env`; `--stage` saves without starting anything:
 
    ```sh
-   fly secrets set AUTH_ALLOWED_SUBJECT="$(cat ./subject.txt)"   # or type at an interactive prompt
-   # Garmin key: read it from a local file, then delete the file
-   printf 'GARMIN_API_KEY=%s\n' "$(cat ./garmin-key.txt)" | fly secrets import
+   grep '^GARMIN_API_KEY=' .env | fly secrets import --stage
+   printf 'AUTH_ALLOWED_SUBJECT=%s\n' 'user_XXXXXXXX' | fly secrets import --stage
+   fly secrets list
    ```
 
-   Then set `GARMIN_PROVIDER = "garmin"` in your `fly.toml`.
-
-4. Deploy a single machine:
+6. Deploy a single machine and check it. `fly status` should list exactly one machine, and the unauthenticated `POST` should return 401 with a `WWW-Authenticate` header:
 
    ```sh
    fly deploy --ha=false
-   fly status            # expect exactly one machine
+   fly status
    curl https://<app>.fly.dev/health
-   curl -i -X POST https://<app>.fly.dev/mcp   # expect 401 with WWW-Authenticate
+   curl -i -X POST https://<app>.fly.dev/mcp
+   curl https://<app>.fly.dev/.well-known/oauth-protected-resource/mcp
    ```
 
-5. In your MCP client, add a remote server (custom connector) with URL `https://<app>.fly.dev/mcp`, complete the OAuth sign-in, and check that the tools are listed. Remote MCP support varies by client and plan.
+7. In your MCP client, add a remote server (custom connector) with URL `https://<app>.fly.dev/mcp`, complete the OAuth sign-in, and check that the tools are listed. Remote MCP support varies by client and plan.
 
 ## Operations
 

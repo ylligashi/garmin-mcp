@@ -37,7 +37,7 @@ Requirements: Node.js 24+ and pnpm 12.
 ```sh
 pnpm install
 pnpm build
-GARMIN_PROVIDER=mock TZ=Europe/Oslo node dist/index.js   # stdio
+GARMIN_PROVIDER=mock TZ=Europe/Oslo node dist/index.js
 ```
 
 To use it from an MCP client that supports stdio:
