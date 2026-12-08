@@ -19,8 +19,7 @@ All notable changes are documented here. This project follows [Semantic Versioni
 - The Garmin Personal API provider now serves every tool: sleep, Body Battery, heart rate, HRV, stress, steps, weight, activities and activity details. Requests are split to each endpoint's documented range limit. These tools are not yet verified against the live API.
 - `get_sleep_patterns` (several nights with local bedtime and wake time) and `get_weekly_summary` (7 days compared with the 28 days before), so clients can answer with trends and charts. Server instructions now ask clients to give context and chart multi-day results.
 - `get_fitness_age` (fitness age with its contributing components and the change since the previous value) and `get_vo2_max` (running/walking and cycling VO2 max).
-- `get_heart_rate_zones`, `get_spo2`, `get_hydration`, `get_nutrition`, `get_menstrual_cycle`, `get_wellness_activities`, `get_weight_goal` and `get_user_settings`, each with its own card. These cover every remaining JSON endpoint of the Personal API except activity workouts, the activity type list and FIT downloads. Not yet verified against the live API.
-- An interactive card (MCP Apps) for every tool: one self-contained `ui://` HTML resource per view, with charts, tooltips, keyboard navigation, a data table view, and light and dark themes. Server instructions ask clients not to repeat what a card shows.
+- `get_heart_rate_zones`, `get_spo2`, `get_hydration`, `get_nutrition`, `get_menstrual_cycle`, `get_wellness_activities`, `get_weight_goal` and `get_user_settings`. These cover every remaining JSON endpoint of the Personal API except activity workouts, the activity type list and FIT downloads. Not yet verified against the live API.
 - An end-to-end setup guide (`docs/setup.md`) and more troubleshooting entries.
 
 ### Changed
