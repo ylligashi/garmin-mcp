@@ -12,25 +12,41 @@ import {
   mapBodyBattery,
   mapFitnessAge,
   mapHeartRate,
+  mapHeartRateZones,
   mapHrv,
+  mapHydration,
+  mapMenstrualCycle,
+  mapNutrition,
   mapSleep,
+  mapSpo2,
   mapSteps,
   mapStress,
+  mapUserSettings,
   mapVo2Max,
   mapWeight,
+  mapWeightGoal,
+  mapWellnessActivity,
   toIsoInstant,
   upstreamActivity,
   upstreamActivityDetails,
   upstreamBodyBattery,
   upstreamFitnessAge,
   upstreamHeartRate,
+  upstreamHeartRateZones,
   upstreamHrvDocument,
   upstreamHrvSummary,
+  upstreamHydration,
   upstreamMaxMet,
+  upstreamMenstrualCycle,
+  upstreamNutrition,
   upstreamSleep,
+  upstreamSpo2,
   upstreamSteps,
   upstreamStress,
+  upstreamUserSettings,
   upstreamWeight,
+  upstreamWeightGoal,
+  upstreamWellnessActivity,
   value,
 } from './personal-api-mapping.js';
 import type { ActivityPage, ActivityQuery, DayQuery, GarminProvider } from './provider.js';
@@ -40,13 +56,21 @@ import type {
   DailySummary,
   FitnessAge,
   HeartRateDay,
+  HeartRateZoneSet,
   HrvNight,
+  HydrationDay,
+  MenstrualCycle,
   Metric,
+  NutritionDay,
   Sleep,
+  Spo2Day,
   StepsDay,
   StressDay,
+  UserSettings,
   Vo2MaxDay,
+  WeightGoal,
   WeightMeasurement,
+  WellnessActivity,
 } from './types.js';
 
 /** Hosts listed in the official Garmin Connect Personal API OpenAPI document. */
@@ -70,6 +94,14 @@ export const ACTIVITIES_PATH = '/activitylist-service/activities/search/activiti
 export const ACTIVITY_PATH = '/activity-service/activity';
 export const FITNESS_AGE_PATH = '/fitnessage-service/fitnessage/v2';
 export const VO2_MAX_PATH = '/metrics-service/metrics/maxmet/daily';
+export const HEART_RATE_ZONES_PATH = '/biometric-service/heartRateZones/v2';
+export const SPO2_PATH = '/wellness-service/wellness/daily/spo2acclimation';
+export const HYDRATION_PATH = '/usersummary-service/stats/hydration/daily';
+export const NUTRITION_PATH = '/nutrition-service/food/logs';
+export const MENSTRUAL_CYCLE_PATH = '/periodichealth-service/menstrualcycle/summary';
+export const WELLNESS_ACTIVITY_PATH = '/wellnessactivity-service/activity/summary/range';
+export const WEIGHT_GOAL_PATH = '/goal-service/goal/user/effective/weightgoal';
+export const USER_SETTINGS_PATH = '/userprofile-service/userprofile/settings';
 
 // Per-request range limits stated in the OpenAPI document.
 const DAILY_SUMMARIES_MAX_DAYS = 365;
@@ -82,6 +114,10 @@ const WEIGHT_MAX_DAYS = 364;
 const HRV_MAX_DAYS = 28;
 /** Not stated for VO2 max; kept small to be safe. */
 const VO2_MAX_MAX_DAYS = 28;
+/** Not stated for hydration; kept small to be safe. */
+const HYDRATION_MAX_DAYS = 28;
+/** Not stated for wellness activities; kept small to be safe. */
+const WELLNESS_ACTIVITY_MAX_DAYS = 28;
 /** Heart rate is one request per day; limit parallel requests. */
 const HEART_RATE_CONCURRENCY = 4;
 /** Tokens last about 24 hours; renew well before expiry. */
@@ -240,6 +276,14 @@ export class PersonalApiProvider implements GarminProvider {
     'activityDetails',
     'fitnessAge',
     'vo2Max',
+    'heartRateZones',
+    'spo2',
+    'hydration',
+    'nutrition',
+    'menstrualCycle',
+    'wellnessActivities',
+    'weightGoal',
+    'userSettings',
   ]);
 
   private readonly api: HttpClient;
@@ -489,5 +533,97 @@ export class PersonalApiProvider implements GarminProvider {
       schema: upstreamMaxMet,
       map: mapVo2Max,
     });
+  }
+
+  /** Fetches one document; a 404 or an empty body means no data. */
+  private async getDocument(path: string, options: { signal?: AbortSignal }): Promise<unknown> {
+    try {
+      return await this.api.getJson(path, undefined, options);
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_FOUND') return null;
+      throw error;
+    }
+  }
+
+  /** Parses a single-object document. A one-item array is accepted too, as some endpoints wrap it. */
+  private single<S extends z.ZodType>(body: unknown, schema: S, label: string): z.infer<S> | null {
+    const item: unknown = Array.isArray(body) ? (body[0] ?? null) : body;
+    if (item === null || item === undefined) return null;
+    const parsed = isPlainObject(item) ? schema.safeParse(item) : undefined;
+    if (!parsed?.success) {
+      throw new AppError('UPSTREAM_INVALID_RESPONSE', `Garmin returned an unexpected ${label} format.`);
+    }
+    return parsed.data;
+  }
+
+  async getHeartRateZones(options: { signal?: AbortSignal } = {}): Promise<HeartRateZoneSet[]> {
+    const body = await this.getDocument(HEART_RATE_ZONES_PATH, options);
+    // Documented as an array (one entry per sport); accept a single object as well.
+    const items = isPlainObject(body) ? [body] : arrayItems(body);
+    if (items === undefined) {
+      throw new AppError('UPSTREAM_INVALID_RESPONSE', 'Garmin returned an unexpected heart rate zones format.');
+    }
+    const sets: HeartRateZoneSet[] = [];
+    for (const item of items) {
+      const parsed = upstreamHeartRateZones.safeParse(item);
+      const set = parsed.success ? mapHeartRateZones(parsed.data) : null;
+      if (set) sets.push(set);
+    }
+    const rank = (s: HeartRateZoneSet) => (s.sport === 'default' ? 0 : 1);
+    return sets.sort((a, b) => rank(a) - rank(b) || a.sport.localeCompare(b.sport));
+  }
+
+  async getSpo2(date: string, options: { signal?: AbortSignal } = {}): Promise<Spo2Day | null> {
+    const body = await this.getDocument(`${SPO2_PATH}/${segment(date)}`, options);
+    const raw = this.single(body, upstreamSpo2, 'SpO2');
+    return raw ? mapSpo2(date, raw) : null;
+  }
+
+  getHydration(query: DayQuery): Promise<HydrationDay[]> {
+    return this.collect(query, {
+      label: 'hydration',
+      maxDays: HYDRATION_MAX_DAYS,
+      request: (c) => ({ path: `${HYDRATION_PATH}/${segment(c.startDate)}/${segment(c.endDate)}` }),
+      items: arrayItems,
+      schema: upstreamHydration,
+      map: mapHydration,
+    });
+  }
+
+  async getNutrition(date: string, options: { signal?: AbortSignal } = {}): Promise<NutritionDay | null> {
+    const body = await this.getDocument(`${NUTRITION_PATH}/${segment(date)}`, options);
+    const raw = this.single(body, upstreamNutrition, 'nutrition log');
+    return raw ? mapNutrition(date, raw) : null;
+  }
+
+  async getMenstrualCycle(date: string, options: { signal?: AbortSignal } = {}): Promise<MenstrualCycle | null> {
+    const body = await this.getDocument(`${MENSTRUAL_CYCLE_PATH}/${segment(date)}`, options);
+    const raw = this.single(body, upstreamMenstrualCycle, 'menstrual cycle');
+    return raw ? mapMenstrualCycle(date, raw) : null;
+  }
+
+  async getWellnessActivities(query: DayQuery): Promise<WellnessActivity[]> {
+    const activities = await this.collect(query, {
+      label: 'wellness activity',
+      maxDays: WELLNESS_ACTIVITY_MAX_DAYS,
+      request: (c) => ({ path: `${WELLNESS_ACTIVITY_PATH}/${segment(c.startDate)}/${segment(c.endDate)}` }),
+      items: (body) => (isPlainObject(body) ? [body] : arrayItems(body)),
+      schema: upstreamWellnessActivity,
+      map: mapWellnessActivity,
+    });
+    return activities.sort(
+      (a, b) => a.date.localeCompare(b.date) || (a.startTime ?? '').localeCompare(b.startTime ?? ''),
+    );
+  }
+
+  async getWeightGoal(date: string, options: { signal?: AbortSignal } = {}): Promise<WeightGoal | null> {
+    const body = await this.getDocument(`${WEIGHT_GOAL_PATH}/${segment(date)}/${segment(date)}`, options);
+    const raw = this.single(body, upstreamWeightGoal, 'weight goal');
+    return raw ? mapWeightGoal(date, raw) : null;
+  }
+
+  async getUserSettings(options: { signal?: AbortSignal } = {}): Promise<UserSettings | null> {
+    const raw = this.single(await this.getDocument(USER_SETTINGS_PATH, options), upstreamUserSettings, 'user settings');
+    return raw ? mapUserSettings(raw) : null;
   }
 }

@@ -7,13 +7,21 @@ import {
   type FitnessAge,
   type FitnessAgeComponent,
   type HeartRateDay,
+  type HeartRateZoneSet,
   type HrvNight,
+  type HydrationDay,
+  type MenstrualCycle,
+  type NutritionDay,
   type Sample,
   type Sleep,
+  type Spo2Day,
   type StepsDay,
   type StressDay,
+  type UserSettings,
   type Vo2MaxDay,
+  type WeightGoal,
   type WeightMeasurement,
+  type WellnessActivity,
 } from './types.js';
 
 /**
@@ -441,4 +449,428 @@ export function mapVo2Max(raw: z.infer<typeof upstreamMaxMet>): Vo2MaxDay | null
   if (!date) return null;
   const pick = (v: z.infer<typeof upstreamVo2>) => positive(v?.vo2MaxPreciseValue ?? v?.vo2MaxValue);
   return { date: date.slice(0, 10), generic: pick(raw.generic), cycling: pick(raw.cycling) };
+}
+
+// ---------------------------------------------------------------------------
+// Shared helpers for the newer endpoints. `ConnectDate` and `ConnectTimestamp` are documented as
+// `{ date, localDate }` objects, but similar fields elsewhere arrive as plain strings or epoch numbers,
+// so all three shapes are accepted.
+
+const ISO_DATE_PREFIX = /^(\d{4}-\d{2}-\d{2})/;
+
+/** Reads a local calendar date (YYYY-MM-DD) from a string, an epoch number or a ConnectDate object. */
+export function toLocalDate(raw: unknown): string | null {
+  if (typeof raw === 'string') return ISO_DATE_PREFIX.exec(raw.trim())?.[1] ?? null;
+  if (typeof raw === 'number') return toIsoInstant(raw)?.slice(0, 10) ?? null;
+  if (typeof raw === 'object' && raw !== null) {
+    const o = raw as Record<string, unknown>;
+    return toLocalDate(o.localDate) ?? toLocalDate(o.date);
+  }
+  return null;
+}
+
+/** Reads a UTC instant from a string, an epoch number or a ConnectTimestamp object. */
+export function toConnectInstant(raw: unknown): string | null {
+  if (typeof raw === 'string' || typeof raw === 'number') return toIsoInstant(raw);
+  if (typeof raw === 'object' && raw !== null) return toConnectInstant((raw as Record<string, unknown>).date);
+  return null;
+}
+
+function text(v: string | null | undefined): string | null {
+  const t = v?.trim();
+  return t ? t : null;
+}
+
+function lower(v: string | null | undefined): string | null {
+  return text(v)?.toLowerCase() ?? null;
+}
+
+/** Parses each item on its own so one malformed entry does not drop the rest. */
+function parseEach<S extends z.ZodType>(items: unknown[] | null | undefined, schema: S): z.infer<S>[] {
+  const out: z.infer<S>[] = [];
+  for (const item of items ?? []) {
+    const r = schema.safeParse(item);
+    if (r.success) out.push(r.data);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Heart rate zones: GET /biometric-service/heartRateZones/v2 -> HeartRateZonesDTO[]
+
+export const upstreamHeartRateZones = z.object({
+  trainingMethod: z.string().nullish(),
+  restingHeartRateUsed: num,
+  lactateThresholdHeartRateUsed: num,
+  zone1Floor: num,
+  zone2Floor: num,
+  zone3Floor: num,
+  zone4Floor: num,
+  zone5Floor: num,
+  maxHeartRateUsed: num,
+  sport: z.string().nullish(),
+});
+
+export function mapHeartRateZones(raw: z.infer<typeof upstreamHeartRateZones>): HeartRateZoneSet | null {
+  const floors = [raw.zone1Floor, raw.zone2Floor, raw.zone3Floor, raw.zone4Floor, raw.zone5Floor].map(positive);
+  const max = positive(raw.maxHeartRateUsed);
+  const zones: HeartRateZoneSet['zones'] = [];
+  floors.forEach((low, i) => {
+    if (low === null) return;
+    const next = floors.slice(i + 1).find((v) => v !== null) ?? max;
+    zones.push({ zone: i + 1, lowBpm: low, highBpm: next ?? null });
+  });
+  if (zones.length === 0) return null;
+  return {
+    sport: lower(raw.sport) ?? 'default',
+    trainingMethod: lower(raw.trainingMethod),
+    restingHeartRateBpm: positive(raw.restingHeartRateUsed),
+    maxHeartRateBpm: max,
+    lactateThresholdBpm: positive(raw.lactateThresholdHeartRateUsed),
+    zones,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// SpO2: GET /wellness-service/wellness/daily/spo2acclimation/{calendarDate} -> DailySpO2DTO
+
+const spo2Descriptor = z
+  .object({ spo2ValueDescIndex: z.number(), spo2ValueDescKey: z.string() })
+  .transform((d) => ({ index: d.spo2ValueDescIndex, key: d.spo2ValueDescKey }));
+
+export const upstreamSpo2 = z.object({
+  averageSpO2: num,
+  lowestSpO2: num,
+  lastSevenDaysAvgSpO2: num,
+  latestSpO2: num,
+  latestSpO2TimestampGMT: instantLike,
+  avgSleepSpO2: num,
+  spO2HourlyAverages: valueRows,
+  spO2HourlyAveragesDescriptorList: z.array(spo2Descriptor).nullish(),
+});
+
+export function mapSpo2(date: string, raw: z.infer<typeof upstreamSpo2>): Spo2Day | null {
+  const hourly = readings(
+    raw.spO2HourlyAverages,
+    raw.spO2HourlyAveragesDescriptorList ?? undefined,
+    'spo2Level',
+  ).filter((s) => s.value > 0);
+  const summary = {
+    averagePercent: positive(raw.averageSpO2),
+    lowestPercent: positive(raw.lowestSpO2),
+    latestPercent: positive(raw.latestSpO2),
+    latestTime: toIsoInstant(raw.latestSpO2TimestampGMT),
+    sevenDayAveragePercent: positive(raw.lastSevenDaysAvgSpO2),
+    sleepAveragePercent: positive(raw.avgSleepSpO2),
+  };
+  if (hourly.length === 0 && !hasValues(summary)) return null;
+  return { date, ...summary, hourly };
+}
+
+// ---------------------------------------------------------------------------
+// Hydration: GET /usersummary-service/stats/hydration/daily/{start}/{end} -> HydrationDailyStatDTO[]
+
+export const upstreamHydration = z.object({
+  calendarDate: z.string(),
+  valueInML: num,
+  goalInML: num,
+  sweatLossInML: num,
+  activityIntakeInML: num,
+});
+
+export function mapHydration(raw: z.infer<typeof upstreamHydration>): HydrationDay | null {
+  const intakeMl = positive(raw.valueInML);
+  const sweatLossMl = positive(raw.sweatLossInML);
+  const activityIntakeMl = positive(raw.activityIntakeInML);
+  // A goal alone means nothing was logged that day.
+  if (intakeMl === null && sweatLossMl === null && activityIntakeMl === null) return null;
+  return {
+    date: raw.calendarDate.slice(0, 10),
+    intakeMl,
+    goalMl: positive(raw.goalInML),
+    sweatLossMl,
+    activityIntakeMl,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Nutrition: GET /nutrition-service/food/logs/{date} -> DailyNutritionLogDTO
+
+const upstreamMacros = z.object({ calories: num, carbs: num, protein: num, fat: num }).partial().nullish();
+
+const upstreamLoggedFood = z.object({
+  foodMetaData: z.object({ foodName: z.string().nullish(), brandName: z.string().nullish() }).nullish(),
+  nutritionContent: z
+    .object({
+      calories: num,
+      carbs: num,
+      protein: num,
+      fat: num,
+      numberOfUnits: num,
+      servingUnit: z.string().nullish(),
+    })
+    .nullish(),
+});
+
+const upstreamMeal = z.object({
+  meal: z
+    .object({ mealName: z.string().nullish(), defaultMealName: z.string().nullish(), displayOrder: num })
+    .nullish(),
+  mealNutritionContent: upstreamMacros,
+  loggedFoods: z.array(z.unknown()).nullish(),
+});
+
+export const upstreamNutrition = z.object({
+  dailyNutritionContent: upstreamMacros,
+  dailyNutritionGoals: z.object({ calories: num, carbs: num, protein: num, fat: num, adjustedCalories: num }).nullish(),
+  mealDetails: z.array(z.unknown()).nullish(),
+});
+
+function macros(m: z.infer<typeof upstreamMacros>): NutritionDay['totals'] {
+  return {
+    calories: gauge(m?.calories),
+    carbsGrams: gauge(m?.carbs),
+    proteinGrams: gauge(m?.protein),
+    fatGrams: gauge(m?.fat),
+  };
+}
+
+export function mapNutrition(date: string, raw: z.infer<typeof upstreamNutrition>): NutritionDay | null {
+  const meals = parseEach(raw.mealDetails, upstreamMeal)
+    .sort((a, b) => (a.meal?.displayOrder ?? Infinity) - (b.meal?.displayOrder ?? Infinity))
+    .map((m) => ({
+      name: text(m.meal?.mealName) ?? text(m.meal?.defaultMealName),
+      totals: macros(m.mealNutritionContent),
+      foods: parseEach(m.loggedFoods, upstreamLoggedFood).map((f) => ({
+        name: text(f.foodMetaData?.foodName),
+        brand: text(f.foodMetaData?.brandName),
+        servings: positive(f.nutritionContent?.numberOfUnits),
+        servingUnit: text(f.nutritionContent?.servingUnit),
+        ...macros(f.nutritionContent),
+      })),
+    }))
+    .filter((m) => m.foods.length > 0 || (m.totals.calories ?? 0) > 0);
+  const totals = macros(raw.dailyNutritionContent);
+  if (meals.length === 0 && !totals.calories) return null;
+  const g = raw.dailyNutritionGoals;
+  const goals = g
+    ? {
+        calories: positive(g.calories),
+        carbsGrams: positive(g.carbs),
+        proteinGrams: positive(g.protein),
+        fatGrams: positive(g.fat),
+        adjustedCalories: positive(g.adjustedCalories),
+      }
+    : null;
+  return { date, totals, goals: goals && hasValues(goals) ? goals : null, meals };
+}
+
+// ---------------------------------------------------------------------------
+// Menstrual cycle: GET /periodichealth-service/menstrualcycle/summary/{calendarDate} -> MenstrualCycleSummaryDTO
+
+export const upstreamMenstrualCycle = z.object({
+  currentPhase: num,
+  cycleType: z.string().nullish(),
+  dayInCycle: num,
+  daysUntilNextPhase: num,
+  lengthOfCurrentPhase: num,
+  fertileWindowStart: num,
+  lengthOfFertileWindow: num,
+  lutealPhaseStart: num,
+  periodLength: num,
+  predictedCycleLength: num,
+  predictedCycle: z.boolean().nullish(),
+  pregnancyCycle: z.boolean().nullish(),
+  numberOfWeek: num,
+  startDate: z.unknown().optional(),
+  predictedOvulationDate: z.unknown().optional(),
+  dueDate: z.unknown().optional(),
+});
+
+export function mapMenstrualCycle(date: string, raw: z.infer<typeof upstreamMenstrualCycle>): MenstrualCycle | null {
+  const cycle: MenstrualCycle = {
+    date,
+    cycleStartDate: toLocalDate(raw.startDate),
+    dayInCycle: positive(raw.dayInCycle),
+    predictedCycleLengthDays: positive(raw.predictedCycleLength),
+    periodLengthDays: positive(raw.periodLength),
+    currentPhaseId: gauge(raw.currentPhase),
+    lengthOfCurrentPhaseDays: positive(raw.lengthOfCurrentPhase),
+    daysUntilNextPhase: gauge(raw.daysUntilNextPhase),
+    fertileWindowStartDay: positive(raw.fertileWindowStart),
+    fertileWindowLengthDays: positive(raw.lengthOfFertileWindow),
+    lutealPhaseStartDay: positive(raw.lutealPhaseStart),
+    predictedOvulationDate: toLocalDate(raw.predictedOvulationDate),
+    cycleType: lower(raw.cycleType),
+    predictedCycle: raw.predictedCycle ?? null,
+    pregnancyCycle: raw.pregnancyCycle ?? null,
+    pregnancyWeek: positive(raw.numberOfWeek),
+    dueDate: toLocalDate(raw.dueDate),
+  };
+  return cycle.dayInCycle === null && cycle.cycleStartDate === null ? null : cycle;
+}
+
+// ---------------------------------------------------------------------------
+// Wellness activities: GET /wellnessactivity-service/activity/summary/range/{from}/{until}
+// -> WellnessActivitySummaryDTO[]
+
+export const upstreamWellnessActivity = z.object({
+  activityUuid: z.unknown().optional(),
+  calendarDate: z.unknown().optional(),
+  activityName: z.string().nullish(),
+  wellnessActivityType: z.string().nullish(),
+  startTimestampGMT: z.unknown().optional(),
+  endTimestampGMT: z.unknown().optional(),
+  summaryTypeDataList: z.array(z.unknown()).nullish(),
+  timeInZoneList: z.array(z.unknown()).nullish(),
+});
+
+const upstreamSummaryType = z.object({
+  summaryType: z.string().nullish(),
+  minValue: num,
+  maxValue: num,
+  avgValue: num,
+});
+const upstreamTimeInZone = z.object({ zoneNumber: num, millisInZone: num, zoneLowBoundary: num });
+
+function uuidOf(raw: unknown): string | null {
+  if (typeof raw === 'string' || typeof raw === 'number') return text(String(raw));
+  if (typeof raw === 'object' && raw !== null) return uuidOf((raw as Record<string, unknown>).uuid);
+  return null;
+}
+
+export function mapWellnessActivity(raw: z.infer<typeof upstreamWellnessActivity>): WellnessActivity | null {
+  const startTime = toConnectInstant(raw.startTimestampGMT);
+  const endTime = toConnectInstant(raw.endTimestampGMT);
+  const date = toLocalDate(raw.calendarDate) ?? startTime?.slice(0, 10) ?? null;
+  if (date === null) return null;
+  const duration = startTime && endTime ? (Date.parse(endTime) - Date.parse(startTime)) / 1000 : null;
+  const type = lower(raw.wellnessActivityType);
+  return {
+    id: uuidOf(raw.activityUuid),
+    date,
+    name: text(raw.activityName),
+    type: type === 'unknown' ? null : type,
+    startTime,
+    endTime,
+    durationSeconds: positive(duration),
+    metrics: parseEach(raw.summaryTypeDataList, upstreamSummaryType).flatMap((m) => {
+      const key = lower(m.summaryType);
+      return key === null
+        ? []
+        : [{ type: key, min: gauge(m.minValue), max: gauge(m.maxValue), average: gauge(m.avgValue) }];
+    }),
+    heartRateZones: parseEach(raw.timeInZoneList, upstreamTimeInZone).flatMap((t) => {
+      if (typeof t.zoneNumber !== 'number') return [];
+      const ms = gauge(t.millisInZone);
+      return [{ zone: t.zoneNumber, seconds: ms === null ? null : ms / 1000, lowBpm: positive(t.zoneLowBoundary) }];
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Weight goal: GET /goal-service/goal/user/effective/weightgoal/{start}/{end} -> EffectiveWeightGoalDTO
+
+const upstreamGoal = z.object({
+  userGoalType: z.string().nullish(),
+  goalName: z.string().nullish(),
+  goalValue: num,
+  startDate: z.unknown().optional(),
+  endDate: z.unknown().optional(),
+});
+const upstreamGoalRange = z.object({
+  startDate: z.unknown().optional(),
+  endDate: z.unknown().optional(),
+  lowWeightGoalInGrams: num,
+  highWeightGoalInGrams: num,
+});
+export const upstreamWeightGoal = z.object({
+  userGoals: z.array(z.unknown()).nullish(),
+  userGoalRanges: z.array(z.unknown()).nullish(),
+});
+
+/** Documented as grams; a value at or below the weight threshold can only be kilograms. */
+function goalKg(v: number | null | undefined): number | null {
+  const p = positive(v);
+  if (p === null) return null;
+  return Math.round((p > GRAMS_THRESHOLD ? p / 1000 : p) * 10) / 10;
+}
+
+/** The entry effective on `date` (latest start first), or else the most recent one. */
+function effectiveOn<T extends { startDate?: unknown; endDate?: unknown }>(items: T[], date: string): T | undefined {
+  const sorted = items
+    .map((item) => ({ item, start: toLocalDate(item.startDate) ?? '', end: toLocalDate(item.endDate) }))
+    .sort((a, b) => b.start.localeCompare(a.start));
+  return (sorted.find((e) => e.start <= date && (e.end === null || e.end >= date)) ?? sorted[0])?.item;
+}
+
+export function mapWeightGoal(date: string, raw: z.infer<typeof upstreamWeightGoal>): WeightGoal | null {
+  const goals = parseEach(raw.userGoals, upstreamGoal).filter(
+    (g) => goalKg(g.goalValue) !== null && (!g.userGoalType || /weight/i.test(g.userGoalType)),
+  );
+  const ranges = parseEach(raw.userGoalRanges, upstreamGoalRange).filter(
+    (r) => goalKg(r.lowWeightGoalInGrams) !== null || goalKg(r.highWeightGoalInGrams) !== null,
+  );
+  const goal = effectiveOn(goals, date);
+  const range = effectiveOn(ranges, date);
+  if (!goal && !range) return null;
+  return {
+    date,
+    goalKg: goalKg(goal?.goalValue),
+    goalName: text(goal?.goalName),
+    goalStartDate: toLocalDate(goal?.startDate),
+    goalEndDate: toLocalDate(goal?.endDate),
+    rangeLowKg: goalKg(range?.lowWeightGoalInGrams),
+    rangeHighKg: goalKg(range?.highWeightGoalInGrams),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// User settings: GET /userprofile-service/userprofile/settings -> UserSettingsDTO
+// The display name and any ids are deliberately not read.
+
+export const upstreamUserSettings = z.object({
+  preferredLocale: z.string().nullish(),
+  measurementSystem: z.string().nullish(),
+  firstDayOfWeek: z.unknown().optional(),
+  numberFormat: z.unknown().optional(),
+  timeFormat: z.unknown().optional(),
+  dateFormat: z.unknown().optional(),
+  timeZone: z.string().nullish(),
+  hydrationMeasurementUnit: z.string().nullish(),
+  glucoseMeasurementUnit: z.string().nullish(),
+  wheelchairModeEnabled: z.boolean().nullish(),
+  availableTrainingDays: z.array(z.unknown()).nullish(),
+  preferredLongTrainingDays: z.array(z.unknown()).nullish(),
+});
+
+/** Format fields are UnitFormatDTO / DayOfWeekDTO objects or plain strings. */
+function formatKey(raw: unknown): string | null {
+  if (typeof raw === 'string') return lower(raw);
+  if (typeof raw === 'object' && raw !== null) {
+    const o = raw as Record<string, unknown>;
+    for (const k of ['formatKey', 'dayName', 'displayFormat']) {
+      const v = o[k];
+      if (typeof v === 'string' && v.trim()) return lower(v);
+    }
+  }
+  return null;
+}
+
+export function mapUserSettings(raw: z.infer<typeof upstreamUserSettings>): UserSettings {
+  const days = (v: unknown[] | null | undefined) => (v ?? []).map(formatKey).filter((d): d is string => d !== null);
+  return {
+    measurementSystem: lower(raw.measurementSystem),
+    locale: text(raw.preferredLocale),
+    timeZone: text(raw.timeZone),
+    firstDayOfWeek: formatKey(raw.firstDayOfWeek),
+    timeFormat: formatKey(raw.timeFormat),
+    dateFormat: formatKey(raw.dateFormat),
+    numberFormat: formatKey(raw.numberFormat),
+    hydrationUnit: lower(raw.hydrationMeasurementUnit),
+    glucoseUnit: lower(raw.glucoseMeasurementUnit),
+    wheelchairMode: raw.wheelchairModeEnabled ?? null,
+    trainingDays: days(raw.availableTrainingDays),
+    longTrainingDays: days(raw.preferredLongTrainingDays),
+  };
 }

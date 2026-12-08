@@ -1,0 +1,46 @@
+{
+  "dailyNutritionContent": { "calories": 1850, "carbs": 210, "protein": 120, "fat": 60 },
+  "dailyNutritionGoals": { "calories": 2200, "carbs": 250, "protein": 140, "fat": 70, "adjustedCalories": 2500 },
+  "mealDetails": [
+    {
+      "meal": { "mealName": "Dinner", "displayOrder": 3 },
+      "mealNutritionContent": { "calories": 800, "carbs": 90, "protein": 55, "fat": 25 },
+      "loggedFoods": [
+        {
+          "foodMetaData": { "foodName": "Synthetic pasta", "brandName": " " },
+          "nutritionContent": {
+            "calories": 800,
+            "carbs": 90,
+            "protein": 55,
+            "fat": 25,
+            "numberOfUnits": 1.5,
+            "servingUnit": "cup"
+          }
+        }
+      ]
+    },
+    {
+      "meal": { "defaultMealName": "Breakfast", "displayOrder": 1 },
+      "mealNutritionContent": { "calories": 450, "carbs": 60, "protein": 25, "fat": 12 },
+      "loggedFoods": [
+        {
+          "foodMetaData": { "foodName": "Synthetic oats", "brandName": "Test Brand" },
+          "nutritionContent": {
+            "calories": 300,
+            "carbs": 50,
+            "protein": 10,
+            "fat": 6,
+            "numberOfUnits": 1,
+            "servingUnit": "bowl"
+          }
+        },
+        "not a food"
+      ]
+    },
+    {
+      "meal": { "mealName": "Snack", "displayOrder": 4 },
+      "mealNutritionContent": { "calories": 0 },
+      "loggedFoods": []
+    }
+  ]
+}

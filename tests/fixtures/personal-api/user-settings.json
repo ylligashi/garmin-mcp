@@ -1,0 +1,16 @@
+{
+  "id": 1,
+  "displayName": "synthetic-user",
+  "preferredLocale": "en",
+  "measurementSystem": "METRIC",
+  "firstDayOfWeek": { "dayId": 2, "dayName": "monday", "sortOrder": 2, "isPossibleFirstDay": true },
+  "numberFormat": "decimal_period",
+  "timeFormat": { "formatId": 32, "formatKey": "time_twenty_four_hr" },
+  "dateFormat": { "formatId": 22, "formatKey": "dmyyyy" },
+  "timeZone": "Europe/Berlin",
+  "hydrationMeasurementUnit": "milliliter",
+  "glucoseMeasurementUnit": "MMOL_PER_L",
+  "wheelchairModeEnabled": false,
+  "availableTrainingDays": ["MONDAY", "WEDNESDAY", { "dayName": "FRIDAY" }, 7],
+  "preferredLongTrainingDays": ["SATURDAY"]
+}

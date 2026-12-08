@@ -1,0 +1,32 @@
+[
+  {
+    "sport": "CYCLING",
+    "trainingMethod": "HR_RESERVE",
+    "restingHeartRateUsed": 50,
+    "lactateThresholdHeartRateUsed": null,
+    "zone1Floor": 100,
+    "zone2Floor": 118,
+    "zone3Floor": 136,
+    "zone4Floor": 154,
+    "zone5Floor": 170,
+    "maxHeartRateUsed": 185
+  },
+  {
+    "sport": "DEFAULT",
+    "trainingMethod": "LACTATE_THRESHOLD",
+    "restingHeartRateUsed": 50,
+    "lactateThresholdHeartRateUsed": 165,
+    "zone1Floor": 95,
+    "zone2Floor": 114,
+    "zone3Floor": null,
+    "zone4Floor": 152,
+    "zone5Floor": 171,
+    "maxHeartRateUsed": 190
+  },
+  {
+    "sport": "RUNNING",
+    "zone1Floor": null,
+    "zone2Floor": null,
+    "maxHeartRateUsed": 190
+  }
+]

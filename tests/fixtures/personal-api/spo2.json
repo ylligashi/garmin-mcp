@@ -1,0 +1,20 @@
+{
+  "userProfilePk": 1,
+  "calendarDate": "2026-12-01",
+  "averageSpO2": 95.0,
+  "lowestSpO2": 89,
+  "lastSevenDaysAvgSpO2": 95.4,
+  "latestSpO2": 96,
+  "latestSpO2TimestampGMT": "2026-12-01T09:00:00.0",
+  "avgSleepSpO2": 94.0,
+  "spO2HourlyAveragesDescriptorList": [
+    { "spo2ValueDescIndex": 0, "spo2ValueDescKey": "timestamp" },
+    { "spo2ValueDescIndex": 1, "spo2ValueDescKey": "spo2Level" }
+  ],
+  "spO2HourlyAverages": [
+    [1796083200000, 94],
+    [1796086800000, 93],
+    [1796090400000, -1],
+    [1796094000000, 96]
+  ]
+}

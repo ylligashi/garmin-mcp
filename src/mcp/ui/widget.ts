@@ -1835,7 +1835,516 @@ export function garminWidget(view: string): void {
     return out;
   };
 
+  const TRAINING_METHODS: Record<string, string> = {
+    hr_max: '% of max heart rate',
+    hr_reserve: '% of heart rate reserve',
+    lactate_threshold: '% of lactate threshold',
+  };
+  const bpmRange = (low: Num, high: Num): string =>
+    low === null ? '–' : high === null ? `${fmt(low)}+` : `${fmt(low)}–${fmt(high)}`;
+
+  const hrZonesView: View = (env, data) => {
+    const sets = list(rec(data).zoneSets);
+    const first = sets[0];
+    const out: HTMLElement[] = [header(env, 'Heart rate zones', 'heart', '')];
+    if (!first) {
+      out.push(empty('No zones configured', 'Set heart rate zones in Garmin Connect or on your device.'));
+      return out;
+    }
+    const method = str(first.trainingMethod);
+    out.push(
+      hero(
+        fmt(num(first.maxHeartRateBpm)),
+        'bpm',
+        `Max heart rate${method !== null ? ` · zones as ${TRAINING_METHODS[method] ?? humanize(method)}` : ''}`,
+      ),
+    );
+    out.push(
+      tiles(
+        [
+          { label: 'Resting', value: fmt(num(first.restingHeartRateBpm)), unit: 'bpm' },
+          { label: 'Lactate threshold', value: fmt(num(first.lactateThresholdBpm)), unit: 'bpm' },
+        ].filter((t) => t.value !== '–'),
+      ),
+    );
+    for (const set of sets) {
+      const zones = list(set.zones);
+      const sec = section(`${humanize(str(set.sport) ?? 'default')} zones`, 'bpm');
+      add(
+        sec,
+        tiles(
+          zones.map((z) => ({
+            label: `Zone ${fmt(num(z.zone))}`,
+            value: bpmRange(num(z.lowBpm), num(z.highBpm)),
+            unit: 'bpm',
+          })),
+        ),
+      );
+      out.push(sec);
+    }
+    return out;
+  };
+
+  const spo2View: View = (env, data) => {
+    const out: HTMLElement[] = [header(env, 'Blood oxygen', 'pulse', periodLabel(env))];
+    if (!isRec(data)) {
+      out.push(empty('No SpO2 readings', 'Pulse Ox may be off on your device, or it has not synced yet.'));
+      return out;
+    }
+    const d = rec(data);
+    const avg = num(d.averagePercent);
+    out.push(hero(fmt(avg ?? num(d.latestPercent)), '%', avg !== null ? 'Daily average' : 'Latest reading'));
+    out.push(
+      tiles(
+        [
+          { label: 'Lowest', value: fmt(num(d.lowestPercent)), unit: '%' },
+          {
+            label: 'Latest',
+            value: fmt(num(d.latestPercent)),
+            unit: '%',
+            title: fmtDateTime(str(d.latestTime)),
+          },
+          { label: 'During sleep', value: fmt(num(d.sleepAveragePercent)), unit: '%' },
+          { label: '7-day average', value: fmt(num(d.sevenDayAveragePercent)), unit: '%' },
+        ].filter((t) => t.value !== '–'),
+      ),
+    );
+    const hourly = list(d.hourly);
+    if (hourly.length > 1) {
+      const sec = section('Hourly average', '%');
+      const s = sampleSeries(hourly);
+      const lowest = Math.min(...present(s.values), 90);
+      add(
+        sec,
+        chart({
+          labels: s.labels,
+          ticks: s.ticks,
+          series: [{ label: 'SpO2', color: 'var(--s1)', values: s.values }],
+          mode: 'line',
+          connectGaps: true,
+          domain: [Math.floor(lowest / 5) * 5, 100],
+          fmt: (v) => `${fmt(v)}%`,
+          axisFmt: (v) => fmt(v),
+        }),
+      );
+      add(
+        sec,
+        dataTable(
+          ['Time', 'SpO2'],
+          hourly.map((h) => [fmtClock(str(h.timestamp)), `${fmt(num(h.value))}%`]),
+        ),
+      );
+      out.push(sec);
+    }
+    return out;
+  };
+
+  const fmtMl = (ml: Num): string => (ml === null ? '–' : ml >= 1000 ? `${fmt(ml / 1000, 2)} L` : `${fmt(ml)} ml`);
+
+  const hydrationView: View = (env, data) => {
+    const d = rec(data);
+    const days = list(d.days);
+    const out: HTMLElement[] = [header(env, 'Hydration', 'pulse', periodLabel(env))];
+    const intake = days.map((x) => num(x.intakeMl));
+    if (present(intake).length === 0) {
+      out.push(empty('Nothing logged', 'No fluid intake was logged in Garmin Connect for this period.'));
+      return out;
+    }
+    const goals = present(days.map((x) => num(x.goalMl)));
+    const goal = goals[goals.length - 1] ?? null;
+    const total = num(d.totalIntakeMl) ?? present(intake).reduce((a, b) => a + b, 0);
+    const cov = rec(env.coverage);
+    const requested = num(cov.requestedDays) ?? days.length;
+    if (requested <= 1) {
+      const one = days[0] ?? {};
+      out.push(hero(fmtMl(num(one.intakeMl)), '', goal !== null ? `Goal ${fmtMl(goal)}` : ''));
+    } else {
+      out.push(hero(fmtMl(total), '', `${fmtMl(mean(intake))} per logged day on average`));
+    }
+    const sweat = present(days.map((x) => num(x.sweatLossMl)));
+    out.push(
+      tiles(
+        [
+          {
+            label: 'Goal reached',
+            value: goals.length > 0 ? `${fmt(num(d.daysGoalMet))} of ${String(days.length)}` : '–',
+            unit: 'days',
+          },
+          { label: 'Sweat loss', value: sweat.length > 0 ? fmtMl(sweat.reduce((a, b) => a + b, 0)) : '–' },
+          { label: 'Days logged', value: `${String(days.length)} of ${String(requested)}` },
+        ].filter((t) => t.value !== '–'),
+      ),
+    );
+    if (days.length > 1) {
+      const sec = section('Intake per day', 'ml');
+      add(
+        sec,
+        chart({
+          labels: days.map((x) => dayLong(str(x.date))),
+          ticks: rangeTicks(days),
+          series: [{ label: 'Intake', color: 'var(--s1)', values: intake }],
+          mode: 'bar',
+          fmt: (v) => fmtMl(v),
+          axisFmt: (v) => compact(v),
+          ref: goal !== null ? { value: goal, label: `Goal ${fmtMl(goal)}` } : null,
+        }),
+      );
+      add(
+        sec,
+        dataTable(
+          ['Day', 'Intake', 'Goal', 'Sweat loss'],
+          days.map((x) => [
+            dayLong(str(x.date)),
+            fmtMl(num(x.intakeMl)),
+            fmtMl(num(x.goalMl)),
+            fmtMl(num(x.sweatLossMl)),
+          ]),
+        ),
+      );
+      out.push(sec);
+    }
+    return out;
+  };
+
+  const nutritionView: View = (env, data) => {
+    const out: HTMLElement[] = [header(env, 'Nutrition', 'bolt', periodLabel(env))];
+    if (!isRec(data)) {
+      out.push(empty('Nothing logged', 'No food was logged in Garmin Connect for this day.'));
+      return out;
+    }
+    const d = rec(data);
+    const t = rec(d.totals);
+    const g = rec(d.goals);
+    const derived = rec(d.derived);
+    const goal = num(g.adjustedCalories) ?? num(g.calories);
+    const remaining = num(derived.caloriesRemaining);
+    const caption =
+      goal === null
+        ? 'Logged today'
+        : remaining !== null && remaining >= 0
+          ? `of ${fmt(goal)} goal · ${fmt(remaining)} remaining`
+          : `of ${fmt(goal)} goal · ${fmt(Math.abs(remaining ?? 0))} over`;
+    out.push(hero(fmt(num(t.calories)), 'kcal', caption));
+    const macros = [
+      { key: 'carbsGrams', goalKey: 'carbsGrams', label: 'Carbs', kcal: 4, color: 'var(--s1)', ink: '#ffffff' },
+      { key: 'proteinGrams', goalKey: 'proteinGrams', label: 'Protein', kcal: 4, color: 'var(--s3)', ink: '#00261c' },
+      { key: 'fatGrams', goalKey: 'fatGrams', label: 'Fat', kcal: 9, color: 'var(--s2)', ink: '#2a1206' },
+    ];
+    const parts = macros
+      .map((m) => {
+        const grams = num(t[m.key]);
+        return { label: m.label, value: (grams ?? 0) * m.kcal, color: m.color, ink: m.ink, text: `${fmt(grams)} g` };
+      })
+      .filter((p) => p.value > 0);
+    if (parts.length > 0) {
+      const sec = section('Calories by macro');
+      add(sec, legend(parts.map((p) => ({ label: p.label, color: p.color, kind: 'bar' as const, value: p.text }))));
+      add(sec, segmentedBar(parts));
+      out.push(sec);
+    }
+    out.push(
+      tiles(
+        macros.map((m) => {
+          const grams = num(t[m.key]);
+          const target = num(g[m.goalKey]);
+          return {
+            label: target !== null ? `${m.label} · goal ${fmt(target)} g` : m.label,
+            value: fmt(grams),
+            unit: 'g',
+          };
+        }),
+      ),
+    );
+    const meals = list(d.meals);
+    if (meals.length > 0) {
+      const sec = section('Meals');
+      const listEl = el('div', 'acts');
+      for (const meal of meals) {
+        const foods = list(meal.foods);
+        const row = el('div', 'act');
+        const ic = el('div', 'act-icon');
+        add(ic, icon('bolt', 18));
+        const mid = el('div');
+        mid.style.minWidth = '0';
+        add(mid, el('div', 'act-name', str(meal.name) ?? 'Meal'));
+        const names = foods.map((f) => str(f.name)).filter((n): n is string => n !== null);
+        add(mid, el('div', 'act-meta', names.length > 0 ? names.join(', ') : `${String(foods.length)} items`));
+        const right = el('div', 'act-stats');
+        const mt = rec(meal.totals);
+        add(right, el('b', '', `${fmt(num(mt.calories))} kcal`));
+        add(
+          right,
+          el('div', '', `C ${fmt(num(mt.carbsGrams))} · P ${fmt(num(mt.proteinGrams))} · F ${fmt(num(mt.fatGrams))}`),
+        );
+        add(row, ic, mid, right);
+        add(listEl, row);
+      }
+      add(sec, listEl);
+      out.push(sec);
+    }
+    return out;
+  };
+
+  const cycleView: View = (env, data) => {
+    const out: HTMLElement[] = [header(env, 'Menstrual cycle', 'moon', periodLabel(env))];
+    if (!isRec(data)) {
+      out.push(empty('No cycle data', 'Cycle tracking may not be set up in Garmin Connect.'));
+      return out;
+    }
+    const c = rec(data);
+    const derived = rec(c.derived);
+    const day = num(c.dayInCycle);
+    const length = num(c.predictedCycleLengthDays);
+    const phase = str(derived.phase);
+    if (c.pregnancyCycle === true) {
+      out.push(hero(fmt(num(c.pregnancyWeek)), 'weeks', 'Pregnancy tracking'));
+      out.push(tiles([{ label: 'Due date', value: dayLong(str(c.dueDate)) }].filter((x) => x.value !== '–')));
+      return out;
+    }
+    out.push(
+      hero(
+        day === null ? '–' : `Day ${fmt(day)}`,
+        length !== null ? `of ${fmt(length)}` : '',
+        phase !== null ? `${humanize(phase)} phase (estimated)` : '',
+      ),
+    );
+    const chips = el('div', 'chips');
+    if (derived.inFertileWindow === true) add(chips, chip('In fertile window', 'neutral', 'info'));
+    if (c.predictedCycle === true) add(chips, chip('Predicted cycle', 'neutral'));
+    if (chips.childElementCount > 0) out.push(chips);
+    const period = num(c.periodLengthDays);
+    const luteal = num(c.lutealPhaseStartDay);
+    if (length !== null && period !== null && luteal !== null && luteal > period && length >= luteal) {
+      const sec = section('Cycle', day !== null ? `today is day ${fmt(day)}` : '');
+      add(
+        sec,
+        segmentedBar([
+          { label: 'Menstrual', value: period, color: 'var(--s2)', ink: '#2a1206', text: `Days 1–${fmt(period)}` },
+          {
+            label: 'Follicular',
+            value: luteal - 1 - period,
+            color: 'var(--s3)',
+            ink: '#00261c',
+            text: `Days ${fmt(period + 1)}–${fmt(luteal - 1)}`,
+          },
+          {
+            label: 'Luteal',
+            value: length - luteal + 1,
+            color: 'var(--s7)',
+            ink: '#ffffff',
+            text: `Days ${fmt(luteal)}–${fmt(length)}`,
+          },
+        ]),
+      );
+      add(
+        sec,
+        legend([
+          { label: 'Menstrual', color: 'var(--s2)', kind: 'bar' },
+          { label: 'Follicular', color: 'var(--s3)', kind: 'bar' },
+          { label: 'Luteal', color: 'var(--s7)', kind: 'bar' },
+        ]),
+      );
+      out.push(sec);
+    }
+    const fws = num(c.fertileWindowStartDay);
+    const fwl = num(c.fertileWindowLengthDays);
+    const until = num(derived.daysUntilNextPeriod);
+    out.push(
+      tiles(
+        [
+          {
+            label: 'Next period',
+            value: dayLong(str(derived.nextPeriodDate)),
+            title: until !== null ? `In ${fmt(until)} days` : '',
+          },
+          { label: 'Predicted ovulation', value: dayLong(str(c.predictedOvulationDate)) },
+          {
+            label: 'Fertile window',
+            value: fws !== null && fwl !== null ? `Days ${fmt(fws)}–${fmt(fws + fwl - 1)}` : '–',
+          },
+          { label: 'Cycle started', value: dayLong(str(c.cycleStartDate)) },
+        ].filter((x) => x.value !== '–'),
+      ),
+    );
+    return out;
+  };
+
+  const wellnessView: View = (env, data) => {
+    const acts = list(rec(data).activities);
+    const out: HTMLElement[] = [header(env, 'Wellness sessions', 'pulse', periodLabel(env))];
+    if (acts.length === 0) {
+      out.push(empty('No sessions', 'No Health Snapshot or other wellness sessions in this period.'));
+      return out;
+    }
+    const latest = acts[acts.length - 1] ?? {};
+    out.push(
+      hero(
+        String(acts.length),
+        acts.length === 1 ? 'session' : 'sessions',
+        `Latest · ${fmtDateTime(str(latest.startTime) ?? str(latest.date))}`,
+      ),
+    );
+    const metric = (a: Rec, type: string): Num => num(list(a.metrics).find((m) => str(m.type) === type)?.average);
+    const units: Record<string, string> = {
+      heart_rate: 'bpm',
+      stress: '',
+      respiration: 'brpm',
+      spo2: '%',
+      rmssd_hrv: 'ms',
+      sdrr_hrv: 'ms',
+    };
+    const specs = list(latest.metrics)
+      .filter((m) => num(m.average) !== null)
+      .slice(0, 6)
+      .map((m) => {
+        const type = str(m.type) ?? '';
+        const label = type === 'rmssd_hrv' ? 'HRV (RMSSD)' : type === 'spo2' ? 'SpO2' : humanize(type);
+        return { label, value: fmt(num(m.average)), unit: units[type] ?? '' };
+      });
+    if (specs.length > 0) {
+      const sec = section('Latest session', 'averages');
+      add(sec, tiles(specs));
+      (sec.lastElementChild as HTMLElement).style.marginTop = '0';
+      out.push(sec);
+    }
+    const sec = section('Sessions');
+    const listEl = el('div', 'acts');
+    for (const a of acts.slice().reverse().slice(0, 12)) {
+      const type = str(a.type);
+      const row = el('div', 'act');
+      const ic = el('div', 'act-icon');
+      add(ic, icon('pulse', 18));
+      const mid = el('div');
+      mid.style.minWidth = '0';
+      add(mid, el('div', 'act-name', str(a.name) ?? (type !== null ? humanize(type) : 'Session')));
+      add(mid, el('div', 'act-meta', fmtDateTime(str(a.startTime) ?? str(a.date))));
+      const right = el('div', 'act-stats');
+      add(right, el('b', '', fmtDuration(num(a.durationSeconds))));
+      const hr = metric(a, 'heart_rate');
+      add(right, el('div', '', hr !== null ? `${fmt(hr)} bpm` : ''));
+      add(row, ic, mid, right);
+      add(listEl, row);
+    }
+    add(sec, listEl);
+    out.push(sec);
+    return out;
+  };
+
+  const weightGoalView: View = (env, data) => {
+    const out: HTMLElement[] = [header(env, 'Weight goal', 'scale', periodLabel(env))];
+    if (!isRec(data)) {
+      out.push(empty('No weight goal', 'Set a weight goal in Garmin Connect to track progress here.'));
+      return out;
+    }
+    const g = rec(data);
+    const derived = rec(g.derived);
+    const goal = num(g.goalKg);
+    const low = num(g.rangeLowKg);
+    const high = num(g.rangeHighKg);
+    const since = str(g.goalStartDate);
+    if (goal !== null) out.push(hero(fmt(goal, 1), 'kg', since !== null ? `Goal since ${dayLong(since)}` : 'Goal'));
+    else out.push(hero(`${fmt(low, 1)}–${fmt(high, 1)}`, 'kg', 'Target range'));
+    const diff = num(derived.differenceFromGoalKg);
+    if (diff !== null) {
+      const chips = el('div', 'chips');
+      const text =
+        Math.abs(diff) < 0.05 ? 'At your goal' : `${fmt(Math.abs(diff), 1)} kg ${diff > 0 ? 'above' : 'below'} goal`;
+      add(chips, chip(text, 'neutral', Math.abs(diff) < 0.05 ? 'check' : diff > 0 ? 'up' : 'down'));
+      out.push(chips);
+    }
+    out.push(
+      tiles(
+        [
+          {
+            label: 'Latest weigh-in',
+            value: fmt(num(derived.latestWeightKg), 1),
+            unit: 'kg',
+            title: dayLong(str(derived.latestWeightDate)),
+          },
+          {
+            label: 'Target range',
+            value: low !== null && high !== null ? `${fmt(low, 1)}–${fmt(high, 1)}` : '–',
+            unit: 'kg',
+          },
+          { label: 'Goal ends', value: dayLong(str(g.goalEndDate)) },
+        ].filter((x) => x.value !== '–'),
+      ),
+    );
+    return out;
+  };
+
+  const settingsView: View = (env, data) => {
+    const out: HTMLElement[] = [header(env, 'Garmin settings', 'info', '')];
+    if (!isRec(data)) {
+      out.push(empty('No settings', 'Garmin returned no settings for this account.'));
+      return out;
+    }
+    const s = rec(data);
+    const label = (v: unknown) => {
+      const t = str(v);
+      return t === null ? '–' : humanize(t);
+    };
+    const timeFormat = (v: unknown) => {
+      const t = str(v);
+      if (t === null) return '–';
+      if (/twenty_?four|24/.test(t)) return '24-hour';
+      if (/twelve|12/.test(t)) return '12-hour';
+      return humanize(t.replace(/^time_?/, ''));
+    };
+    const dateFormat = (v: unknown) => {
+      const t = str(v);
+      if (t === null) return '–';
+      const parts = /^(d+|m+|y+)(d+|m+|y+)(d+|m+|y+)$/i.exec(t);
+      return parts ? parts.slice(1).join('/').toUpperCase() : t.toUpperCase();
+    };
+    out.push(
+      tiles(
+        [
+          { label: 'Units', value: label(s.measurementSystem) },
+          { label: 'Time zone', value: str(s.timeZone) ?? '–' },
+          { label: 'Language', value: str(s.locale) ?? '–' },
+          { label: 'Week starts', value: label(s.firstDayOfWeek) },
+          { label: 'Time format', value: timeFormat(s.timeFormat) },
+          { label: 'Date format', value: dateFormat(s.dateFormat) },
+          { label: 'Hydration unit', value: label(s.hydrationUnit) },
+          { label: 'Glucose unit', value: label(s.glucoseUnit) },
+        ].filter((x) => x.value !== '–'),
+      ),
+    );
+    const training = Array.isArray(s.trainingDays)
+      ? s.trainingDays.filter((d): d is string => typeof d === 'string')
+      : [];
+    const long = Array.isArray(s.longTrainingDays)
+      ? s.longTrainingDays.filter((d): d is string => typeof d === 'string')
+      : [];
+    if (training.length > 0 || long.length > 0) {
+      const sec = section('Training days', long.length > 0 ? 'long day marked' : '');
+      const chips = el('div', 'chips');
+      for (const day of ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']) {
+        const isLong = long.includes(day);
+        const on = isLong || training.includes(day);
+        add(chips, chip(humanize(day).slice(0, 3), on ? 'good' : 'neutral', isLong ? 'run' : on ? 'check' : undefined));
+      }
+      add(sec, chips);
+      out.push(sec);
+    }
+    if (s.wheelchairMode === true) {
+      const chips = el('div', 'chips');
+      add(chips, chip('Wheelchair mode on', 'neutral', 'info'));
+      out.push(chips);
+    }
+    return out;
+  };
+
   const VIEWS: Record<string, View> = {
+    'hr-zones': hrZonesView,
+    spo2: spo2View,
+    hydration: hydrationView,
+    nutrition: nutritionView,
+    cycle: cycleView,
+    wellness: wellnessView,
+    'weight-goal': weightGoalView,
+    settings: settingsView,
     'fitness-age': fitnessAgeView,
     sleep: sleepView,
     'sleep-patterns': sleepPatternsView,

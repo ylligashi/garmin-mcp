@@ -8,14 +8,22 @@ import {
   type DailySummary,
   type FitnessAge,
   type HeartRateDay,
+  type HeartRateZoneSet,
   type HrvNight,
+  type HydrationDay,
+  type MenstrualCycle,
   type Metric,
+  type NutritionDay,
   type Sample,
   type Sleep,
+  type Spo2Day,
   type StepsDay,
   type StressDay,
+  type UserSettings,
   type Vo2MaxDay,
+  type WeightGoal,
   type WeightMeasurement,
+  type WellnessActivity,
 } from './types.js';
 
 /** FNV-1a 32-bit hash. */
@@ -304,6 +312,183 @@ export class MockGarminProvider implements GarminProvider {
       if (r() < 0.4) return [];
       return [{ date, generic: Math.round((50 + r() * 3) * 10) / 10, cycling: r() < 0.7 ? null : between(r, 46, 50) }];
     });
+  }
+
+  async getHeartRateZones(): Promise<HeartRateZoneSet[]> {
+    const set = (sport: string, floors: number[], max: number): HeartRateZoneSet => ({
+      sport,
+      trainingMethod: 'hr_max',
+      restingHeartRateBpm: 52,
+      maxHeartRateBpm: max,
+      lactateThresholdBpm: null,
+      zones: floors.map((low, i) => ({ zone: i + 1, lowBpm: low, highBpm: floors[i + 1] ?? max })),
+    });
+    return [set('default', [95, 114, 133, 152, 171], 190), set('cycling', [92, 110, 128, 146, 164], 183)];
+  }
+
+  async getSpo2(date: string): Promise<Spo2Day | null> {
+    const r = rng(`spo2:${date}`);
+    if (r() < 0.15) return null;
+    const start = startOfLocalDay(date, this.timeZone).getTime();
+    const hourly: Sample[] = Array.from({ length: 24 }, (_, h) => ({
+      timestamp: new Date(start + h * 3_600_000).toISOString(),
+      value: between(r, h < 7 ? 91 : 94, 99),
+    }));
+    const values = hourly.map((s) => s.value);
+    const average = Math.round(values.reduce((a, b) => a + b, 0) / values.length);
+    return {
+      date,
+      averagePercent: average,
+      lowestPercent: Math.min(...values),
+      latestPercent: values.at(-1) ?? null,
+      latestTime: hourly.at(-1)?.timestamp ?? null,
+      sevenDayAveragePercent: between(r, 94, 97),
+      sleepAveragePercent: between(r, 92, 96),
+      hourly,
+    };
+  }
+
+  async getHydration(q: DayQuery): Promise<HydrationDay[]> {
+    return eachDate(q.range).flatMap((date) => {
+      const r = rng(`hydration:${date}`);
+      if (r() < 0.25) return [];
+      const sweat = r() < 0.5 ? null : between(r, 300, 1_200);
+      return [
+        {
+          date,
+          intakeMl: between(r, 1_200, 3_200),
+          goalMl: 2_500 + (sweat ?? 0),
+          sweatLossMl: sweat,
+          activityIntakeMl: sweat === null ? null : between(r, 0, 750) || null,
+        },
+      ];
+    });
+  }
+
+  async getNutrition(date: string): Promise<NutritionDay | null> {
+    const r = rng(`nutrition:${date}`);
+    if (r() < 0.3) return null;
+    const food = (name: string, kcal: number, carbs: number, protein: number, fat: number) => ({
+      name,
+      brand: null,
+      servings: 1,
+      servingUnit: 'serving',
+      calories: kcal,
+      carbsGrams: carbs,
+      proteinGrams: protein,
+      fatGrams: fat,
+    });
+    const meals = [
+      { name: 'Breakfast', foods: [food('Oatmeal', 300, 54, 10, 6), food('Banana', 105, 27, 1, 0)] },
+      { name: 'Lunch', foods: [food('Chicken salad', between(r, 420, 560), 20, 38, 22)] },
+      { name: 'Dinner', foods: [food('Salmon with rice', between(r, 600, 760), 70, 42, 20)] },
+    ].map((m) => {
+      const totals = {
+        calories: m.foods.reduce((a, f) => a + f.calories, 0),
+        carbsGrams: m.foods.reduce((a, f) => a + f.carbsGrams, 0),
+        proteinGrams: m.foods.reduce((a, f) => a + f.proteinGrams, 0),
+        fatGrams: m.foods.reduce((a, f) => a + f.fatGrams, 0),
+      };
+      return { ...m, totals };
+    });
+    const sumOf = (k: 'calories' | 'carbsGrams' | 'proteinGrams' | 'fatGrams') =>
+      meals.reduce((a, m) => a + m.totals[k], 0);
+    return {
+      date,
+      totals: {
+        calories: sumOf('calories'),
+        carbsGrams: sumOf('carbsGrams'),
+        proteinGrams: sumOf('proteinGrams'),
+        fatGrams: sumOf('fatGrams'),
+      },
+      goals: { calories: 2_200, carbsGrams: 250, proteinGrams: 140, fatGrams: 70, adjustedCalories: 2_600 },
+      meals,
+    };
+  }
+
+  async getMenstrualCycle(date: string): Promise<MenstrualCycle | null> {
+    // A fixed 28-day synthetic cycle anchored on 2026-01-05.
+    const anchor = Date.parse('2026-01-05T00:00:00Z');
+    const days = Math.floor((Date.parse(`${date}T00:00:00Z`) - anchor) / 86_400_000);
+    if (days < 0) return null;
+    const dayInCycle = (days % 28) + 1;
+    const cycleStartDate = addDays(date, 1 - dayInCycle);
+    return {
+      date,
+      cycleStartDate,
+      dayInCycle,
+      predictedCycleLengthDays: 28,
+      periodLengthDays: 5,
+      currentPhaseId: null,
+      lengthOfCurrentPhaseDays: null,
+      daysUntilNextPhase: null,
+      fertileWindowStartDay: 10,
+      fertileWindowLengthDays: 6,
+      lutealPhaseStartDay: 15,
+      predictedOvulationDate: addDays(cycleStartDate, 13),
+      cycleType: 'regular',
+      predictedCycle: false,
+      pregnancyCycle: false,
+      pregnancyWeek: null,
+      dueDate: null,
+    };
+  }
+
+  async getWellnessActivities(q: DayQuery): Promise<WellnessActivity[]> {
+    return eachDate(q.range).flatMap((date) => {
+      const r = rng(`wellness:${date}`);
+      if (r() < 0.6) return [];
+      const start = startOfLocalDay(date, q.timeZone).getTime() + between(r, 8, 20) * 3_600_000;
+      const duration = between(r, 120, 900);
+      return [
+        {
+          id: `mock-wellness-${date}`,
+          date,
+          name: 'Health Snapshot',
+          type: 'health_snapshot',
+          startTime: new Date(start).toISOString(),
+          endTime: new Date(start + duration * 1000).toISOString(),
+          durationSeconds: duration,
+          metrics: [
+            { type: 'heart_rate', min: between(r, 52, 58), max: between(r, 66, 74), average: between(r, 59, 65) },
+            { type: 'stress', min: null, max: null, average: between(r, 15, 40) },
+            { type: 'respiration', min: null, max: null, average: between(r, 12, 16) },
+            { type: 'spo2', min: null, max: null, average: between(r, 94, 99) },
+            { type: 'rmssd_hrv', min: null, max: null, average: between(r, 35, 65) },
+          ],
+          heartRateZones: [],
+        },
+      ];
+    });
+  }
+
+  async getWeightGoal(date: string): Promise<WeightGoal | null> {
+    return {
+      date,
+      goalKg: 74,
+      goalName: null,
+      goalStartDate: '2026-01-01',
+      goalEndDate: null,
+      rangeLowKg: null,
+      rangeHighKg: null,
+    };
+  }
+
+  async getUserSettings(): Promise<UserSettings | null> {
+    return {
+      measurementSystem: 'metric',
+      locale: 'en',
+      timeZone: this.timeZone,
+      firstDayOfWeek: 'monday',
+      timeFormat: 'time_twenty_four_hr',
+      dateFormat: 'date_format_ddmmyyyy',
+      numberFormat: null,
+      hydrationUnit: 'milliliter',
+      glucoseUnit: null,
+      wheelchairMode: false,
+      trainingDays: ['monday', 'wednesday', 'friday', 'saturday'],
+      longTrainingDays: ['saturday'],
+    };
   }
 
   async listActivities(q: ActivityQuery): Promise<ActivityPage> {

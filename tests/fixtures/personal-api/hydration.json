@@ -1,0 +1,24 @@
+[
+  { "calendarDate": "2026-11-28", "valueInML": 1800, "goalInML": 2500, "sweatLossInML": 400, "activityIntakeInML": 0 },
+  {
+    "calendarDate": "2026-11-29",
+    "valueInML": null,
+    "goalInML": 2500,
+    "sweatLossInML": null,
+    "activityIntakeInML": null
+  },
+  {
+    "calendarDate": "2026-11-30",
+    "valueInML": 2700,
+    "goalInML": 2500,
+    "sweatLossInML": null,
+    "activityIntakeInML": 500
+  },
+  {
+    "calendarDate": "2026-12-01",
+    "valueInML": 2500,
+    "goalInML": 2500,
+    "sweatLossInML": 650,
+    "activityIntakeInML": null
+  }
+]

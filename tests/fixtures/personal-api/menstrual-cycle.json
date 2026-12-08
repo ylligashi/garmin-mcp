@@ -1,0 +1,16 @@
+{
+  "startDate": "2026-11-20",
+  "dayInCycle": 12,
+  "currentPhase": 2,
+  "lengthOfCurrentPhase": 9,
+  "daysUntilNextPhase": 3,
+  "predictedCycleLength": 28,
+  "periodLength": 5,
+  "fertileWindowStart": 10,
+  "lengthOfFertileWindow": 6,
+  "lutealPhaseStart": 15,
+  "predictedOvulationDate": { "localDate": "2026-12-03" },
+  "cycleType": "REGULAR",
+  "predictedCycle": false,
+  "pregnancyCycle": false
+}

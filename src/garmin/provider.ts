@@ -6,13 +6,21 @@ import type {
   DailySummary,
   FitnessAge,
   HeartRateDay,
+  HeartRateZoneSet,
   HrvNight,
+  HydrationDay,
+  MenstrualCycle,
   Metric,
+  NutritionDay,
   Sleep,
+  Spo2Day,
   StepsDay,
   StressDay,
+  UserSettings,
   Vo2MaxDay,
+  WeightGoal,
   WeightMeasurement,
+  WellnessActivity,
 } from './types.js';
 
 export interface DayQuery {
@@ -67,6 +75,16 @@ export interface GarminProvider {
   /** Latest fitness age on or before `date`, or null if none exists. */
   getFitnessAge(date: string, options?: { signal?: AbortSignal }): Promise<FitnessAge | null>;
   getVo2Max(query: DayQuery): Promise<Vo2MaxDay[]>;
+  /** Configured heart rate zones, one set per sport (the default set first). */
+  getHeartRateZones(options?: { signal?: AbortSignal }): Promise<HeartRateZoneSet[]>;
+  getSpo2(date: string, options?: { signal?: AbortSignal }): Promise<Spo2Day | null>;
+  getHydration(query: DayQuery): Promise<HydrationDay[]>;
+  getNutrition(date: string, options?: { signal?: AbortSignal }): Promise<NutritionDay | null>;
+  getMenstrualCycle(date: string, options?: { signal?: AbortSignal }): Promise<MenstrualCycle | null>;
+  getWellnessActivities(query: DayQuery): Promise<WellnessActivity[]>;
+  /** The weight goal effective on `date`, or null if none is set. */
+  getWeightGoal(date: string, options?: { signal?: AbortSignal }): Promise<WeightGoal | null>;
+  getUserSettings(options?: { signal?: AbortSignal }): Promise<UserSettings | null>;
   listActivities(query: ActivityQuery): Promise<ActivityPage>;
   /** Returns null if the activity does not exist for the configured account. */
   getActivityDetails(activityId: string, options?: { signal?: AbortSignal }): Promise<ActivityDetails | null>;

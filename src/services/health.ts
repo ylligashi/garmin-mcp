@@ -8,26 +8,42 @@ import {
   dailySummarySchema,
   fitnessAgeSchema,
   heartRateDaySchema,
+  heartRateZoneSetSchema,
   hrvNightSchema,
+  hydrationDaySchema,
+  menstrualCycleSchema,
   normalizeActivityType,
+  nutritionDaySchema,
   sleepSchema,
+  spo2DaySchema,
   stepsDaySchema,
   stressDaySchema,
+  userSettingsSchema,
   vo2MaxDaySchema,
+  weightGoalSchema,
   weightMeasurementSchema,
+  wellnessActivitySchema,
   type Activity,
   type ActivityDetails,
   type BodyBattery,
   type DailySummary,
   type FitnessAge,
   type HeartRateDay,
+  type HeartRateZoneSet,
   type HrvNight,
+  type HydrationDay,
+  type MenstrualCycle,
   type Metric,
+  type NutritionDay,
   type Sleep,
+  type Spo2Day,
   type StepsDay,
   type StressDay,
+  type UserSettings,
   type Vo2MaxDay,
+  type WeightGoal,
   type WeightMeasurement,
+  type WellnessActivity,
 } from '../garmin/types.js';
 import {
   addDays,
@@ -158,6 +174,46 @@ export interface FitnessAgeData extends FitnessAge {
 }
 
 const VO2_DEFAULT_DAYS = 30;
+const WELLNESS_DEFAULT_DAYS = 7;
+/** How far back to look for the latest weigh-in when comparing against the weight goal. */
+const WEIGHT_GOAL_LOOKBACK_DAYS = 30;
+
+export interface HydrationData extends DaysData<HydrationDay> {
+  totalIntakeMl: number | null;
+  daysGoalMet: number;
+}
+
+export interface NutritionData extends NutritionDay {
+  derived: {
+    derived: true;
+    method: string;
+    caloriesRemaining: number | null;
+    macroCaloriesPercent: { carbs: number | null; protein: number | null; fat: number | null };
+  };
+}
+
+export type CyclePhase = 'menstrual' | 'follicular' | 'luteal';
+
+export interface MenstrualCycleData extends MenstrualCycle {
+  derived: {
+    derived: true;
+    method: string;
+    phase: CyclePhase | null;
+    inFertileWindow: boolean | null;
+    nextPeriodDate: string | null;
+    daysUntilNextPeriod: number | null;
+  };
+}
+
+export interface WeightGoalData extends WeightGoal {
+  derived: {
+    derived: true;
+    method: string;
+    latestWeightKg: number | null;
+    latestWeightDate: string | null;
+    differenceFromGoalKg: number | null;
+  };
+}
 
 interface Fetched<T> {
   value: T;
@@ -745,6 +801,288 @@ export class HealthService {
         warnings: m.length === 0 ? ['No weight measurements recorded in this period.'] : [],
       },
     );
+  }
+
+  /** Wraps a single nullable record in the standard one-day envelope. */
+  private oneDay<T extends { date: string }>(
+    metric: string,
+    range: DateRange,
+    fetched: Fetched<T | null>,
+    fields: readonly string[],
+  ): Envelope<T | null> {
+    return this.single(
+      metric,
+      range,
+      { value: fetched.value ? [fetched.value] : [], fetchedAt: fetched.fetchedAt },
+      fields,
+    );
+  }
+
+  /** Configured heart rate zones. These are settings, not daily data, so the period is today. */
+  async getHeartRateZones(): Promise<Envelope<{ zoneSets: HeartRateZoneSet[] }>> {
+    this.requireCapability('heartRateZones');
+    const today = this.today();
+    const fetched = await this.load('hr-zones', DEFAULT_TTL_SECONDS.historical * 1000, async () =>
+      validate(z.array(heartRateZoneSetSchema), await this.provider.getHeartRateZones()),
+    );
+    const sets = fetched.value;
+    return this.envelope(
+      { startDate: today, endDate: today },
+      fetched.fetchedAt,
+      { zoneSets: sets },
+      {
+        missingMetrics: sets.length === 0 ? ['heartRateZones'] : [],
+        warnings: sets.length === 0 ? ['No heart rate zones are configured for this account.'] : [],
+      },
+    );
+  }
+
+  async getSpo2(date?: string): Promise<Envelope<Spo2Day | null>> {
+    this.requireCapability('spo2');
+    const d = this.date(date);
+    const range = { startDate: d, endDate: d };
+    const fetched = await this.load(`spo2:${d}`, this.ttlMs('sleep', range), async () =>
+      validate(spo2DaySchema.nullable(), await this.provider.getSpo2(d)),
+    );
+    return this.oneDay('spo2', range, fetched, [
+      'averagePercent',
+      'lowestPercent',
+      'latestPercent',
+      'sevenDayAveragePercent',
+      'sleepAveragePercent',
+    ]);
+  }
+
+  async getHydration(startDate?: string, endDate?: string): Promise<Envelope<HydrationData>> {
+    this.requireCapability('hydration');
+    const range = this.range(startDate, endDate);
+    const fetched = await this.load(
+      `hydration:${range.startDate}:${range.endDate}`,
+      this.ttlMs('daily', range),
+      async () =>
+        validate(z.array(hydrationDaySchema), await this.provider.getHydration({ range, timeZone: this.timeZone })),
+    );
+    const days = fetched.value;
+    const env = this.days(range, fetched, ['intakeMl', 'goalMl', 'sweatLossMl', 'activityIntakeMl'], {
+      intakeMl: stats(
+        'ml',
+        days.map((d) => d.intakeMl),
+      ),
+      sweatLossMl: stats(
+        'ml',
+        days.map((d) => d.sweatLossMl),
+      ),
+    });
+    const daysGoalMet = days.filter((d) => d.intakeMl !== null && d.goalMl !== null && d.intakeMl >= d.goalMl).length;
+    return {
+      ...env,
+      warnings: [
+        ...env.warnings.map((w) =>
+          w.includes('requested days have no data') ? `${w} Hydration is only recorded on days you log it.` : w,
+        ),
+      ],
+      data: { ...env.data, totalIntakeMl: sum(days.map((d) => d.intakeMl)), daysGoalMet },
+    };
+  }
+
+  async getNutrition(date?: string): Promise<Envelope<NutritionData | null>> {
+    this.requireCapability('nutrition');
+    const d = this.date(date);
+    const range = { startDate: d, endDate: d };
+    const fetched = await this.load(`nutrition:${d}`, this.ttlMs('daily', range), async () =>
+      validate(nutritionDaySchema.nullable(), await this.provider.getNutrition(d)),
+    );
+    const day = fetched.value;
+    if (!day) {
+      return this.envelope(range, fetched.fetchedAt, null, {
+        missingMetrics: ['nutrition'],
+        warnings: [`No food was logged for ${d}.`],
+        partial: true,
+        coverage: { requestedDays: 1, daysWithData: 0 },
+      });
+    }
+    const goal = day.goals?.adjustedCalories ?? day.goals?.calories ?? null;
+    const t = day.totals;
+    const kcal = {
+      carbs: t.carbsGrams === null ? null : t.carbsGrams * 4,
+      protein: t.proteinGrams === null ? null : t.proteinGrams * 4,
+      fat: t.fatGrams === null ? null : t.fatGrams * 9,
+    };
+    const macroTotal = (kcal.carbs ?? 0) + (kcal.protein ?? 0) + (kcal.fat ?? 0);
+    const pct = (v: number | null) => (v === null || macroTotal <= 0 ? null : round((v / macroTotal) * 100, 0));
+    return this.envelope(
+      range,
+      fetched.fetchedAt,
+      {
+        ...day,
+        derived: {
+          derived: true,
+          method:
+            'Calculated by this server: caloriesRemaining = calorie goal (adjusted for activity when Garmin provides it) minus logged calories; macro shares use 4 kcal/g for carbs and protein and 9 kcal/g for fat.',
+          caloriesRemaining: goal !== null && t.calories !== null ? round(goal - t.calories, 0) : null,
+          macroCaloriesPercent: { carbs: pct(kcal.carbs), protein: pct(kcal.protein), fat: pct(kcal.fat) },
+        },
+      },
+      {
+        missingMetrics: [...(day.goals ? [] : ['goals']), ...fieldsMissingEverywhere([t], Object.keys(t))],
+        coverage: { requestedDays: 1, daysWithData: 1 },
+      },
+    );
+  }
+
+  async getMenstrualCycle(date?: string): Promise<Envelope<MenstrualCycleData | null>> {
+    this.requireCapability('menstrualCycle');
+    const d = this.date(date);
+    const range = { startDate: d, endDate: d };
+    const fetched = await this.load(`cycle:${d}`, this.ttlMs('daily', range), async () =>
+      validate(menstrualCycleSchema.nullable(), await this.provider.getMenstrualCycle(d)),
+    );
+    const c = fetched.value;
+    if (!c) {
+      return this.envelope(range, fetched.fetchedAt, null, {
+        missingMetrics: ['menstrualCycle'],
+        warnings: [`No menstrual cycle data for ${d}. Cycle tracking may not be set up in Garmin Connect.`],
+        partial: true,
+        coverage: { requestedDays: 1, daysWithData: 0 },
+      });
+    }
+    const day = c.dayInCycle;
+    let phase: CyclePhase | null = null;
+    if (day !== null && !c.pregnancyCycle) {
+      if (c.periodLengthDays !== null && day <= c.periodLengthDays) phase = 'menstrual';
+      else if (c.lutealPhaseStartDay !== null && day >= c.lutealPhaseStartDay) phase = 'luteal';
+      else if (c.periodLengthDays !== null || c.lutealPhaseStartDay !== null) phase = 'follicular';
+    }
+    const inFertileWindow =
+      day !== null && c.fertileWindowStartDay !== null && c.fertileWindowLengthDays !== null && !c.pregnancyCycle
+        ? day >= c.fertileWindowStartDay && day < c.fertileWindowStartDay + c.fertileWindowLengthDays
+        : null;
+    const nextPeriodDate =
+      c.cycleStartDate !== null && c.predictedCycleLengthDays !== null && !c.pregnancyCycle
+        ? addDays(c.cycleStartDate, c.predictedCycleLengthDays)
+        : null;
+    const daysUntilNextPeriod =
+      nextPeriodDate === null ? null : Math.round((Date.parse(nextPeriodDate) - Date.parse(d)) / 86_400_000);
+    return this.envelope(
+      range,
+      fetched.fetchedAt,
+      {
+        ...c,
+        derived: {
+          derived: true,
+          method:
+            'Estimated by this server from the cycle day: menstrual up to periodLengthDays, luteal from lutealPhaseStartDay, follicular in between. Fertile window from fertileWindowStartDay and its length. Next period = cycle start + predicted cycle length. Garmin phase ids are not documented, so currentPhaseId is passed through unchanged.',
+          phase,
+          inFertileWindow,
+          nextPeriodDate,
+          daysUntilNextPeriod,
+        },
+      },
+      {
+        missingMetrics: fieldsMissingEverywhere(
+          [c],
+          [
+            'dayInCycle',
+            'predictedCycleLengthDays',
+            'periodLengthDays',
+            'fertileWindowStartDay',
+            'lutealPhaseStartDay',
+          ],
+        ),
+        warnings: c.predictedCycle ? ['This cycle is predicted by Garmin, not logged.'] : [],
+        coverage: { requestedDays: 1, daysWithData: 1 },
+      },
+    );
+  }
+
+  /** Wellness sessions such as Health Snapshot or breathwork. Defaults to the last 7 days. */
+  async getWellnessActivities(
+    startDate?: string,
+    endDate?: string,
+  ): Promise<Envelope<{ activities: WellnessActivity[]; count: number }>> {
+    this.requireCapability('wellnessActivities');
+    const end = this.date(endDate);
+    const range = this.range(startDate ?? addDays(end, -(Math.min(WELLNESS_DEFAULT_DAYS, this.maxRangeDays) - 1)), end);
+    const fetched = await this.load(
+      `wellness:${range.startDate}:${range.endDate}`,
+      this.ttlMs('daily', range),
+      async () =>
+        validate(
+          z.array(wellnessActivitySchema),
+          await this.provider.getWellnessActivities({ range, timeZone: this.timeZone }),
+        ),
+    );
+    const activities = fetched.value;
+    return this.envelope(
+      range,
+      fetched.fetchedAt,
+      { activities, count: activities.length },
+      { warnings: activities.length === 0 ? ['No wellness sessions recorded in this period.'] : [] },
+    );
+  }
+
+  async getWeightGoal(date?: string): Promise<Envelope<WeightGoalData | null>> {
+    this.requireCapability('weightGoal');
+    const d = this.date(date);
+    const range = { startDate: d, endDate: d };
+    const fetched = await this.load(`weight-goal:${d}`, this.ttlMs('daily', range), async () =>
+      validate(weightGoalSchema.nullable(), await this.provider.getWeightGoal(d)),
+    );
+    const goal = fetched.value;
+    if (!goal) {
+      return this.envelope(range, fetched.fetchedAt, null, {
+        missingMetrics: ['weightGoal'],
+        warnings: ['No weight goal is set for this account.'],
+        partial: true,
+      });
+    }
+    const warnings: string[] = [];
+    let latest: WeightMeasurement | undefined;
+    if (this.supports('weight')) {
+      try {
+        latest = (
+          await this.getWeight(addDays(d, -(Math.min(WEIGHT_GOAL_LOOKBACK_DAYS, this.maxRangeDays) - 1)), d)
+        ).data.measurements.at(-1);
+      } catch {
+        warnings.push('The latest weight could not be loaded, so the difference from the goal is not shown.');
+      }
+    }
+    const target = goal.goalKg;
+    const difference = latest && target !== null ? round(latest.weightKg - target, 1) : null;
+    if (!latest && warnings.length === 0) {
+      warnings.push(
+        `No weigh-in in the ${WEIGHT_GOAL_LOOKBACK_DAYS} days up to ${d}, so the difference from the goal is not shown.`,
+      );
+    }
+    return this.envelope(
+      range,
+      fetched.fetchedAt,
+      {
+        ...goal,
+        derived: {
+          derived: true,
+          method: `Calculated by this server: the latest weigh-in in the ${WEIGHT_GOAL_LOOKBACK_DAYS} days up to the date, minus goalKg (positive = above the goal).`,
+          latestWeightKg: latest?.weightKg ?? null,
+          latestWeightDate: latest?.date ?? null,
+          differenceFromGoalKg: difference,
+        },
+      },
+      { missingMetrics: fieldsMissingEverywhere([goal], ['goalKg']), warnings },
+    );
+  }
+
+  /** Account preferences (units, locale, time zone, training days). The display name is never returned. */
+  async getUserSettings(): Promise<Envelope<UserSettings | null>> {
+    this.requireCapability('userSettings');
+    const today = this.today();
+    const fetched = await this.load('user-settings', DEFAULT_TTL_SECONDS.historical * 1000, async () =>
+      validate(userSettingsSchema.nullable(), await this.provider.getUserSettings()),
+    );
+    return this.envelope({ startDate: today, endDate: today }, fetched.fetchedAt, fetched.value, {
+      missingMetrics: fetched.value ? [] : ['userSettings'],
+      warnings: fetched.value ? [] : ['Garmin returned no settings for this account.'],
+      partial: !fetched.value,
+    });
   }
 
   async getActivities(input: {

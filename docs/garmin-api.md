@@ -45,20 +45,28 @@ What the adapter (`src/garmin/personal-api.ts`) does:
 
 The OpenAPI document lists 28 `GET` paths on two hosts: `personal.connectapi.garmin.com` and `personal.connectapi.garmin.cn` (`GARMIN_REGION=cn`). The token endpoint is not part of it; it is documented on the overview page. Only endpoints named here are used. The range limits are the documented maximums, and our `MAX_RANGE_DAYS` (default 90) is applied on top of them. Requests longer than an upstream limit must be split into chunks.
 
-| Tool                   | Endpoint                                                | Upstream range limit             |
-| ---------------------- | ------------------------------------------------------- | -------------------------------- |
-| `get_daily_summary`    | `/usersummary-service/v2/dailysummaries`                | 1 year                           |
-| `get_sleep`            | `/sleep-service/sleep/dailySleepSummariesByDate`        | 31 days                          |
-| `get_heart_rate`       | `/wellness-service/wellness/dailyHeartRate?date=`       | single day (one request per day) |
-| `get_hrv`              | `/hrv-service/hrv/daily/{from}/{to}`                    | not stated (we chunk to 28 days) |
-| `get_stress`           | `/usersummary-service/stats/stress/daily/{start}/{end}` | 28 days                          |
-| `get_steps`            | `/usersummary-service/stats/steps/daily/{start}/{end}`  | 28 days                          |
-| `get_body_battery`     | `/wellness-service/wellness/bodyBattery/reports/daily`  | 31 days                          |
-| `get_weight`           | `/weight-service/weight/all/{start}/{end}`              | 364 days                         |
-| `get_activities`       | `/activitylist-service/activities/search/activities`    | paginated (`start`, `limit`)     |
-| `get_activity_details` | `/activity-service/activity/{id}`                       | —                                |
-| `get_fitness_age`      | `/fitnessage-service/fitnessage/v2/{calendarDate}`      | single date (latest as of it)    |
-| `get_vo2_max`          | `/metrics-service/metrics/maxmet/daily/{start}/{end}`   | not stated (we chunk to 28 days) |
+| Tool                      | Endpoint                                                          | Upstream range limit             |
+| ------------------------- | ----------------------------------------------------------------- | -------------------------------- |
+| `get_daily_summary`       | `/usersummary-service/v2/dailysummaries`                          | 1 year                           |
+| `get_sleep`               | `/sleep-service/sleep/dailySleepSummariesByDate`                  | 31 days                          |
+| `get_heart_rate`          | `/wellness-service/wellness/dailyHeartRate?date=`                 | single day (one request per day) |
+| `get_hrv`                 | `/hrv-service/hrv/daily/{from}/{to}`                              | not stated (we chunk to 28 days) |
+| `get_stress`              | `/usersummary-service/stats/stress/daily/{start}/{end}`           | 28 days                          |
+| `get_steps`               | `/usersummary-service/stats/steps/daily/{start}/{end}`            | 28 days                          |
+| `get_body_battery`        | `/wellness-service/wellness/bodyBattery/reports/daily`            | 31 days                          |
+| `get_weight`              | `/weight-service/weight/all/{start}/{end}`                        | 364 days                         |
+| `get_activities`          | `/activitylist-service/activities/search/activities`              | paginated (`start`, `limit`)     |
+| `get_activity_details`    | `/activity-service/activity/{id}`                                 | —                                |
+| `get_fitness_age`         | `/fitnessage-service/fitnessage/v2/{calendarDate}`                | single date (latest as of it)    |
+| `get_vo2_max`             | `/metrics-service/metrics/maxmet/daily/{start}/{end}`             | not stated (we chunk to 28 days) |
+| `get_heart_rate_zones`    | `/biometric-service/heartRateZones/v2`                            | —                                |
+| `get_spo2`                | `/wellness-service/wellness/daily/spo2acclimation/{calendarDate}` | single day                       |
+| `get_hydration`           | `/usersummary-service/stats/hydration/daily/{start}/{end}`        | not stated (we chunk to 28 days) |
+| `get_nutrition`           | `/nutrition-service/food/logs/{date}`                             | single day                       |
+| `get_menstrual_cycle`     | `/periodichealth-service/menstrualcycle/summary/{calendarDate}`   | single day                       |
+| `get_wellness_activities` | `/wellnessactivity-service/activity/summary/range/{from}/{until}` | not stated (we chunk to 28 days) |
+| `get_weight_goal`         | `/goal-service/goal/user/effective/weightgoal/{start}/{end}`      | we ask for the single date       |
+| `get_user_settings`       | `/userprofile-service/userprofile/settings`                       | —                                |
 
 Heart rate needs one request per day, at most 4 at a time, so a 90-day heart rate query makes 90 upstream calls. Keep heart rate ranges short.
 
@@ -136,6 +144,14 @@ Activity paging: the server asks for `limit + 1` items to learn whether another 
 - `get_activity_details` returns 404 for an id that does not exist.
 - Fitness age component keys (for example whether resting heart rate is `rhr`) and whether the array can hold more than one entry.
 - VO2 max entries carry `calendarDate` inside `generic`/`cycling`, and days without an estimate are simply absent.
+- Heart rate zones: the body is an array with one entry per sport, and `sport` is `DEFAULT` for the general zones. Each zone runs from its floor to the next zone's floor; zone 5 ends at `maxHeartRateUsed`.
+- SpO2 hourly averages use the `spo2Level` descriptor key, and missing hours are 0 or negative.
+- Hydration days with only a goal mean nothing was logged; they are dropped.
+- Nutrition: `mealDetails[].meal.mealName` or `defaultMealName` names the meal, and macro values are grams.
+- Menstrual cycle: dates such as `startDate` and `predictedOvulationDate` may be `ConnectDate` objects (`localDate`/`date`) or plain strings; both are accepted. `currentPhase` ids are undocumented and passed through as `currentPhaseId`; the phase shown is derived from the cycle day.
+- Wellness activity timestamps may be `ConnectTimestamp` objects with a `date` field, and `summaryType` keys (`HEART_RATE`, `RMSSD_HRV`, …) are passed through lowercased.
+- Weight goal values are documented as grams; values at or below the weight threshold are read as kilograms.
+- User settings: format fields may be objects (`formatKey`, `dayName`) or strings. The display name is deliberately never read.
 
 ## Devices
 

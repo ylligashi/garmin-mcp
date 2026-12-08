@@ -1,0 +1,25 @@
+[
+  {
+    "activityUuid": { "uuid": "00000000-0000-4000-8000-000000000002" },
+    "calendarDate": "2026-11-30",
+    "activityName": "Health Snapshot",
+    "wellnessActivityType": "HEALTH_SNAPSHOT",
+    "startTimestampGMT": "2026-11-30T07:00:00.0",
+    "endTimestampGMT": "2026-11-30T07:02:00.0",
+    "summaryTypeDataList": [
+      { "summaryType": "HEART_RATE", "minValue": 55, "maxValue": 64, "avgValue": 58 },
+      { "summaryType": "RMSSD_HRV", "avgValue": 42 },
+      { "minValue": 1 }
+    ],
+    "timeInZoneList": [{ "zoneNumber": 1, "millisInZone": 90000, "zoneLowBoundary": 95 }, { "millisInZone": 1 }]
+  },
+  {
+    "activityUuid": "00000000-0000-4000-8000-000000000001",
+    "calendarDate": { "date": "2026-11-28" },
+    "activityName": null,
+    "wellnessActivityType": "UNKNOWN",
+    "startTimestampGMT": { "date": "2026-11-28T20:30:00.0" },
+    "endTimestampGMT": null
+  },
+  { "activityName": "no date" }
+]

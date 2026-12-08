@@ -31,14 +31,22 @@ describe('MCP server (in-memory)', () => {
       'get_daily_summary',
       'get_fitness_age',
       'get_heart_rate',
+      'get_heart_rate_zones',
       'get_hrv',
+      'get_hydration',
+      'get_menstrual_cycle',
+      'get_nutrition',
       'get_sleep',
       'get_sleep_patterns',
+      'get_spo2',
       'get_steps',
       'get_stress',
+      'get_user_settings',
       'get_vo2_max',
       'get_weekly_summary',
       'get_weight',
+      'get_weight_goal',
+      'get_wellness_activities',
     ]);
     for (const tool of tools) {
       expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });

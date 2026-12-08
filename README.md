@@ -10,7 +10,7 @@ A self-hosted, **read-only** [Model Context Protocol](https://modelcontextprotoc
 
 ## Features
 
-- Fourteen read-only tools: daily summary, sleep, Body Battery, heart rate, HRV, stress, steps, weight, fitness age, VO2 max, activities, and activity details, plus sleep patterns and a weekly summary that compare recent days with your own 4-week baseline.
+- Twenty-two read-only tools: daily summary, sleep, Body Battery, heart rate, HRV, stress, steps, weight, fitness age, VO2 max, heart rate zones, SpO2, hydration, nutrition, menstrual cycle, wellness sessions (such as Health Snapshot), weight goal, settings, activities, and activity details, plus sleep patterns and a weekly summary that compare recent days with your own 4-week baseline.
 - Every response states its source, time zone, period, coverage, missing metrics and warnings. Missing values are `null` and never `0`.
 - Interactive cards ([MCP Apps](docs/tools.md#cards-mcp-apps)) with charts, sleep stages and trends, rendered in clients that support them. They follow the client's light or dark theme and make no network requests.
 - Two transports:
@@ -18,22 +18,30 @@ A self-hosted, **read-only** [Model Context Protocol](https://modelcontextprotoc
   - **Streamable HTTP** for remote clients, protected by OAuth 2.1 bearer tokens, with RFC 9728 metadata, audience, issuer and subject checks, Origin and Host validation, rate limits, and body limits.
 - No database, no disk cache and no telemetry. A small in-memory TTL/LRU cache is cleared on restart.
 
-| Tool                   | Mock provider | Garmin Personal API      |
-| ---------------------- | ------------- | ------------------------ |
-| `get_daily_summary`    | ✅            | ✅ verified (2026-12-08) |
-| `get_sleep`            | ✅            | built, not yet verified  |
-| `get_body_battery`     | ✅            | built, not yet verified  |
-| `get_heart_rate`       | ✅            | built, not yet verified  |
-| `get_hrv`              | ✅            | built, not yet verified  |
-| `get_stress`           | ✅            | built, not yet verified  |
-| `get_steps`            | ✅            | built, not yet verified  |
-| `get_weight`           | ✅            | built, not yet verified  |
-| `get_activities`       | ✅            | built, not yet verified  |
-| `get_activity_details` | ✅            | built, not yet verified  |
-| `get_sleep_patterns`   | ✅            | built, not yet verified  |
-| `get_weekly_summary`   | ✅            | built, not yet verified  |
-| `get_fitness_age`      | ✅            | ✅ verified (2026-12-08) |
-| `get_vo2_max`          | ✅            | built, not yet verified  |
+| Tool                      | Mock provider | Garmin Personal API      |
+| ------------------------- | ------------- | ------------------------ |
+| `get_daily_summary`       | ✅            | ✅ verified (2026-12-08) |
+| `get_sleep`               | ✅            | built, not yet verified  |
+| `get_body_battery`        | ✅            | built, not yet verified  |
+| `get_heart_rate`          | ✅            | built, not yet verified  |
+| `get_hrv`                 | ✅            | built, not yet verified  |
+| `get_stress`              | ✅            | built, not yet verified  |
+| `get_steps`               | ✅            | built, not yet verified  |
+| `get_weight`              | ✅            | built, not yet verified  |
+| `get_activities`          | ✅            | built, not yet verified  |
+| `get_activity_details`    | ✅            | built, not yet verified  |
+| `get_sleep_patterns`      | ✅            | built, not yet verified  |
+| `get_weekly_summary`      | ✅            | built, not yet verified  |
+| `get_fitness_age`         | ✅            | ✅ verified (2026-12-08) |
+| `get_vo2_max`             | ✅            | built, not yet verified  |
+| `get_heart_rate_zones`    | ✅            | built, not yet verified  |
+| `get_spo2`                | ✅            | built, not yet verified  |
+| `get_hydration`           | ✅            | built, not yet verified  |
+| `get_nutrition`           | ✅            | built, not yet verified  |
+| `get_menstrual_cycle`     | ✅            | built, not yet verified  |
+| `get_wellness_activities` | ✅            | built, not yet verified  |
+| `get_weight_goal`         | ✅            | built, not yet verified  |
+| `get_user_settings`       | ✅            | built, not yet verified  |
 
 "Built" means mapped from the official OpenAPI document and tested against synthetic fixtures. A tool is marked verified only after it has been checked against the live API.
 

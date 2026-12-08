@@ -7,12 +7,20 @@ import {
   dailySummarySchema,
   fitnessAgeSchema,
   heartRateDaySchema,
+  heartRateZoneSetSchema,
   hrvNightSchema,
+  hydrationDaySchema,
+  menstrualCycleSchema,
+  nutritionDaySchema,
   sleepSchema,
+  spo2DaySchema,
   stepsDaySchema,
   stressDaySchema,
+  userSettingsSchema,
   vo2MaxDaySchema,
+  weightGoalSchema,
   weightMeasurementSchema,
+  wellnessActivitySchema,
   type Metric,
 } from '../garmin/types.js';
 import { envelopeSchema } from '../services/envelope.js';
@@ -335,6 +343,149 @@ export function registerTools(server: McpServer, { service, logger }: ToolDeps):
       outputSchema: envelopeSchema(daysOf(vo2MaxDaySchema).extend({ latest: vo2MaxDaySchema.nullable() })),
     },
     (i) => service.getVo2Max(i.startDate, i.endDate),
+  );
+
+  const derivedOf = <T extends z.ZodRawShape>(shape: T) =>
+    z.object({ derived: z.literal(true).describe('Calculated by this server'), method: z.string(), ...shape });
+  const nullableNumber = z.number().nullable();
+
+  add(
+    'heartRateZones',
+    'get_heart_rate_zones',
+    {
+      title: 'Heart rate zones',
+      description:
+        'Configured heart rate zones 1-5 with lower and upper boundaries (bpm), per sport (the default set first), plus the resting, maximum and lactate threshold heart rate used and the calculation method. Use it to interpret time in zone or workout intensity.',
+      inputSchema: z.object({}),
+      outputSchema: envelopeSchema(z.object({ zoneSets: z.array(heartRateZoneSetSchema) })),
+    },
+    () => service.getHeartRateZones(),
+  );
+
+  add(
+    'spo2',
+    'get_spo2',
+    {
+      title: 'Blood oxygen (SpO2)',
+      description:
+        'Pulse Ox (SpO2, %) for one local date: daily average, lowest, latest reading, 7-day average, average during sleep, and hourly averages. Defaults to today. Needs Pulse Ox enabled on the device.',
+      inputSchema: z.object({ date: date.optional() }),
+      outputSchema: envelopeSchema(spo2DaySchema.nullable()),
+    },
+    (i) => service.getSpo2(i.date),
+  );
+
+  add(
+    'hydration',
+    'get_hydration',
+    {
+      title: 'Hydration',
+      description:
+        'Logged fluid intake per day (ml) with the daily goal, estimated sweat loss and intake during activities, for an inclusive local date range. Includes total intake and the number of days the goal was met. Only days with logged intake are returned.',
+      inputSchema: rangeInput,
+      outputSchema: envelopeSchema(
+        daysOf(hydrationDaySchema).extend({ totalIntakeMl: nullableNumber, daysGoalMet: z.number() }),
+      ),
+    },
+    (i) => service.getHydration(i.startDate, i.endDate),
+  );
+
+  add(
+    'nutrition',
+    'get_nutrition',
+    {
+      title: 'Nutrition',
+      description:
+        'Food logged in Garmin Connect for one local date: calories (kcal), carbs, protein and fat (g) for the day and per meal, the foods in each meal, the daily goals, calories remaining and the calorie share of each macro. Defaults to today.',
+      inputSchema: z.object({ date: date.optional() }),
+      outputSchema: envelopeSchema(
+        nutritionDaySchema
+          .extend({
+            derived: derivedOf({
+              caloriesRemaining: nullableNumber,
+              macroCaloriesPercent: z.object({ carbs: nullableNumber, protein: nullableNumber, fat: nullableNumber }),
+            }),
+          })
+          .nullable(),
+      ),
+    },
+    (i) => service.getNutrition(i.date),
+  );
+
+  add(
+    'menstrualCycle',
+    'get_menstrual_cycle',
+    {
+      title: 'Menstrual cycle',
+      description:
+        'Cycle tracking summary for one local date (default today): cycle start, day in cycle, predicted cycle and period length, fertile window, luteal phase start and predicted ovulation, plus an estimated phase, whether the date is in the fertile window, and the next period date. Pregnancy details when a pregnancy is tracked.',
+      inputSchema: z.object({ date: date.optional() }),
+      outputSchema: envelopeSchema(
+        menstrualCycleSchema
+          .extend({
+            derived: derivedOf({
+              phase: z.enum(['menstrual', 'follicular', 'luteal']).nullable(),
+              inFertileWindow: z.boolean().nullable(),
+              nextPeriodDate: z.string().nullable(),
+              daysUntilNextPeriod: nullableNumber,
+            }),
+          })
+          .nullable(),
+      ),
+    },
+    (i) => service.getMenstrualCycle(i.date),
+  );
+
+  add(
+    'wellnessActivities',
+    'get_wellness_activities',
+    {
+      title: 'Wellness sessions',
+      description:
+        'Wellness sessions such as Health Snapshot or breathwork in an inclusive local date range (default the last 7 days): type, start and end time, duration (s), min/max/average readings (heart rate, stress, respiration, SpO2, HRV) and time in heart rate zones.',
+      inputSchema: z.object({
+        startDate: date.optional().describe('Inclusive start date; defaults to 6 days before endDate'),
+        endDate: date.optional().describe('Inclusive end date; defaults to today'),
+      }),
+      outputSchema: envelopeSchema(z.object({ activities: z.array(wellnessActivitySchema), count: z.number() })),
+    },
+    (i) => service.getWellnessActivities(i.startDate, i.endDate),
+  );
+
+  add(
+    'weightGoal',
+    'get_weight_goal',
+    {
+      title: 'Weight goal',
+      description:
+        'The weight goal (kg) effective on a local date (default today), with its start and end dates and target range when set, plus the latest weigh-in from the 30 days before and the difference from the goal.',
+      inputSchema: z.object({ date: date.optional() }),
+      outputSchema: envelopeSchema(
+        weightGoalSchema
+          .extend({
+            derived: derivedOf({
+              latestWeightKg: nullableNumber,
+              latestWeightDate: z.string().nullable(),
+              differenceFromGoalKg: nullableNumber.describe('Latest weight minus goal; positive = above the goal'),
+            }),
+          })
+          .nullable(),
+      ),
+    },
+    (i) => service.getWeightGoal(i.date),
+  );
+
+  add(
+    'userSettings',
+    'get_user_settings',
+    {
+      title: 'User settings',
+      description:
+        'Garmin account preferences: measurement system, locale, time zone, first day of the week, time and date format, hydration and glucose units, wheelchair mode, and preferred training days. Use it to present values in the units the user prefers. Never includes names or ids.',
+      inputSchema: z.object({}),
+      outputSchema: envelopeSchema(userSettingsSchema.nullable()),
+    },
+    () => service.getUserSettings(),
   );
 
   add(

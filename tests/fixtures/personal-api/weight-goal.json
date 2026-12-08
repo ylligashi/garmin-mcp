@@ -1,0 +1,20 @@
+{
+  "userGoals": [
+    {
+      "userGoalType": "WEIGHT",
+      "goalName": "Old goal",
+      "goalValue": 78000,
+      "startDate": "2026-01-01",
+      "endDate": "2026-06-30"
+    },
+    {
+      "userGoalType": "WEIGHT",
+      "goalName": "Summer goal",
+      "goalValue": 74000,
+      "startDate": "2026-07-01",
+      "endDate": null
+    },
+    { "userGoalType": "STEPS", "goalValue": 10000, "startDate": "2026-07-01" }
+  ],
+  "userGoalRanges": [{ "startDate": "2026-07-01", "lowWeightGoalInGrams": 72500, "highWeightGoalInGrams": 75500 }]
+}
