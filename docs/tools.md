@@ -59,3 +59,15 @@ Errors come back as `isError: true` with JSON `{"error": {"code", "message", "re
 ## Trends and charts
 
 `get_sleep_patterns` and `get_weekly_summary` exist so a client can answer with context instead of a single number. The server instructions ask clients to compare a night or day with the recent average and, where the client can draw charts, to chart multi-day results. Whether a chart appears is up to the client: the server returns data, not images. Every value in `statistics` and `comparison` is calculated by this server.
+
+## Cards (MCP Apps)
+
+Every tool links an interactive card through `_meta.ui.resourceUri` (MCP Apps, protocol `2026-01-26`). Clients that support MCP Apps render the card next to the answer. Other clients ignore it and use the JSON result as before.
+
+- There is one HTML resource per card, for example `ui://garmin/sleep-v1.html`, served as `text/html;profile=mcp-app`. Only cards for tools the provider supports are registered.
+- Each card is a single self-contained document with inline CSS and script. It makes no network requests, so the client's default restrictive Content Security Policy applies. It only reads the tool result the client passes to it.
+- Cards follow the client's theme (light or dark), fonts and locale. Charts have tooltips, keyboard navigation and a "Show data" table. Status colours always come with an icon and a label.
+- Synthetic data is labelled on the card. Missing values are shown as gaps, never as zero.
+- The server instructions ask the client not to repeat what the card already shows, and to add a short headline and insights instead.
+
+The cards are built from `src/mcp/ui/` (styles and the browser script) and registered in `src/mcp/apps.ts`. The URI ends in a version (`-v1`). Bump `UI_VERSION` when a card changes in a way that cached copies would render wrongly.

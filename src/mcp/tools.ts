@@ -18,6 +18,7 @@ import {
 import { envelopeSchema } from '../services/envelope.js';
 import { ACTIVITY_LIMIT_MAX, type HealthService } from '../services/health.js';
 import { toAppError } from '../utils/errors.js';
+import { uiMetaForTool } from './apps.js';
 import type { Logger } from '../utils/logging.js';
 
 const date = z
@@ -85,10 +86,12 @@ export function registerTools(server: McpServer, { service, logger }: ToolDeps):
     run: (input: z.infer<I>) => Promise<object>,
   ): void => {
     if (!service.supports(metric)) return;
+    const meta = uiMetaForTool(name);
     server.registerTool(
       name,
       {
         ...config,
+        ...(meta ? { _meta: meta } : {}),
         description: `${config.description} ${DISCLAIMER}`,
         annotations: { title: config.title, ...READ_ONLY },
       },

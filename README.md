@@ -12,6 +12,7 @@ A self-hosted, **read-only** [Model Context Protocol](https://modelcontextprotoc
 
 - Fourteen read-only tools: daily summary, sleep, Body Battery, heart rate, HRV, stress, steps, weight, fitness age, VO2 max, activities, and activity details, plus sleep patterns and a weekly summary that compare recent days with your own 4-week baseline.
 - Every response states its source, time zone, period, coverage, missing metrics and warnings. Missing values are `null` and never `0`.
+- Interactive cards ([MCP Apps](docs/tools.md#cards-mcp-apps)) with charts, sleep stages and trends, rendered in clients that support them. They follow the client's light or dark theme and make no network requests.
 - Two transports:
   - **stdio** for local clients. It opens no network listener.
   - **Streamable HTTP** for remote clients, protected by OAuth 2.1 bearer tokens, with RFC 9728 metadata, audience, issuer and subject checks, Origin and Host validation, rate limits, and body limits.
