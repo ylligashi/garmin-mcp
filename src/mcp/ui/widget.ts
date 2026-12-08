@@ -2476,8 +2476,10 @@ export function garminWidget(view: string): void {
     post({ id, result });
   };
 
+  // Desktop hosts post from the parent frame. Mobile WebViews may deliver through a native bridge, where the
+  // source is null, so accept that too. Other frames can never inject data: messages must be JSON-RPC.
   window.addEventListener('message', (event: MessageEvent) => {
-    if (event.source !== window.parent) return;
+    if (event.source !== window.parent && event.source !== null) return;
     const msg = rec(event.data);
     if (msg.jsonrpc !== '2.0') return;
     const method = str(msg.method);
@@ -2550,12 +2552,46 @@ export function garminWidget(view: string): void {
   if (window.matchMedia('(prefers-color-scheme: dark)').matches) doc.documentElement.setAttribute('data-theme', 'dark');
   renderSkeleton();
 
+  let initialized = false;
+  const markInitialized = (): void => {
+    if (initialized) return;
+    initialized = true;
+    notify('ui/notifications/initialized');
+  };
   void request('ui/initialize', {
     appInfo: { name: 'garmin-mcp', version: '1' },
     appCapabilities: { availableDisplayModes: ['inline'] },
     protocolVersion: PROTOCOL_VERSION,
   }).then((result) => {
     applyContext(rec(result.hostContext));
-    notify('ui/notifications/initialized');
+    markInitialized();
   });
+  // If the handshake reply never arrives, still tell the host the card is ready so it sends the result.
+  window.setTimeout(markInitialized, 2500);
+
+  // Hosts that expose the result as globals (window.openai), as some mobile clients do, instead of or as
+  // well as sending ui/notifications/tool-result.
+  const readGlobals = (): void => {
+    const g = rec((window as unknown as Rec).openai);
+    const theme = str(g.theme);
+    const loc = str(g.locale);
+    if (theme !== null || loc !== null) applyContext({ theme, locale: loc });
+    const output = g.toolOutput;
+    if (!lastResult && isRec(output) && Object.keys(output).length > 0) render({ structuredContent: output });
+  };
+  window.addEventListener('openai:set_globals', readGlobals);
+  readGlobals();
+
+  // Never spin forever: say so if no result shows up.
+  window.setTimeout(() => {
+    readGlobals();
+    if (!lastResult) {
+      app.replaceChildren(
+        empty(
+          'The card did not receive data',
+          'Your chat app did not pass the result to this card. The answer text has the details.',
+        ),
+      );
+    }
+  }, 20_000);
 }

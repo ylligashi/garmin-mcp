@@ -9,7 +9,7 @@ export const APP_MIME_TYPE = 'text/html;profile=mcp-app';
  * Bump when a card changes in a way that cached copies would render wrongly. Hosts treat the resource URI
  * as a cache key.
  */
-const UI_VERSION = 'v1';
+const UI_VERSION = 'v2';
 
 /** Which card each tool renders into. */
 export const VIEW_FOR_TOOL: Readonly<Record<string, string>> = {

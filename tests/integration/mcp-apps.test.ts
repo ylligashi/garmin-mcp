@@ -45,12 +45,12 @@ describe('MCP Apps cards', () => {
   it('only registers cards for tools the provider supports', async () => {
     const c = await connect(new MockGarminProvider({ capabilities: ['steps'] }));
     const { resources } = await c.listResources();
-    expect(resources.map((r) => r.uri)).toEqual(['ui://garmin/steps-v1.html']);
+    expect(resources.map((r) => r.uri)).toEqual(['ui://garmin/steps-v2.html']);
   });
 
   it('serves a self-contained HTML document', async () => {
     const c = await connect();
-    const result = await c.readResource({ uri: 'ui://garmin/sleep-v1.html' });
+    const result = await c.readResource({ uri: 'ui://garmin/sleep-v2.html' });
     const content = result.contents[0] as { mimeType?: string; text?: string };
     expect(content.mimeType).toBe(APP_MIME_TYPE);
     expect(content.text).toMatch(/^<!DOCTYPE html>/);
