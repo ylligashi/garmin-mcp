@@ -6,23 +6,27 @@ import {
   activitySchema,
   bodyBatterySchema,
   dailySummarySchema,
+  fitnessAgeSchema,
   heartRateDaySchema,
   hrvNightSchema,
   normalizeActivityType,
   sleepSchema,
   stepsDaySchema,
   stressDaySchema,
+  vo2MaxDaySchema,
   weightMeasurementSchema,
   type Activity,
   type ActivityDetails,
   type BodyBattery,
   type DailySummary,
+  type FitnessAge,
   type HeartRateDay,
   type HrvNight,
   type Metric,
   type Sleep,
   type StepsDay,
   type StressDay,
+  type Vo2MaxDay,
   type WeightMeasurement,
 } from '../garmin/types.js';
 import {
@@ -143,6 +147,17 @@ const WEEKLY_METRICS: ReadonlyArray<[keyof Omit<WeeklyDay, 'date'>, string]> = [
 
 const WEEKLY_METHOD =
   'Calculated by this server. `statistics` covers the 7 requested days; `comparison` compares their mean with the mean of the 28 days before them. Days without a value are excluded.';
+
+export interface FitnessAgeData extends FitnessAge {
+  derived: {
+    derived: true;
+    method: string;
+    changeSincePrevious: number | null;
+    yearsVersusActualAge: number | null;
+  };
+}
+
+const VO2_DEFAULT_DAYS = 30;
 
 interface Fetched<T> {
   value: T;
@@ -617,6 +632,82 @@ export class HealthService {
       ),
     });
     return { ...env, data: { ...env.data, totalSteps: sum(fetched.value.map((d) => d.steps)) } };
+  }
+
+  async getFitnessAge(date?: string): Promise<Envelope<FitnessAgeData | null>> {
+    this.requireCapability('fitnessAge');
+    const d = this.date(date);
+    const range = { startDate: d, endDate: d };
+    const fetched = await this.load(`fitness-age:${d}`, this.ttlMs('sleep', range), async () =>
+      validate(fitnessAgeSchema.nullable(), await this.provider.getFitnessAge(d)),
+    );
+    const fa = fetched.value;
+    if (!fa || fa.fitnessAge === null) {
+      return this.envelope(range, fetched.fetchedAt, null, {
+        missingMetrics: ['fitnessAge'],
+        warnings: [
+          fa?.invalidReason
+            ? `Garmin has no fitness age for this account (${fa.invalidReason}).`
+            : `No fitness age found on or before ${d}. Garmin needs age, resting heart rate and intensity minutes to calculate it.`,
+        ],
+        partial: true,
+      });
+    }
+    const diff = (a: number | null, b: number | null) => (a !== null && b !== null ? round(a - b, 1) : null);
+    const stale = fa.components.filter((c) => c.stale).map((c) => c.key);
+    return this.envelope(
+      range,
+      fetched.fetchedAt,
+      {
+        ...fa,
+        derived: {
+          derived: true,
+          method:
+            'Calculated by this server: fitnessAge minus previousFitnessAge, and fitnessAge minus chronologicalAge (negative = younger).',
+          changeSincePrevious: diff(fa.fitnessAge, fa.previousFitnessAge),
+          yearsVersusActualAge: diff(fa.fitnessAge, fa.chronologicalAge),
+        },
+      },
+      {
+        missingMetrics: (['chronologicalAge', 'achievableFitnessAge', 'previousFitnessAge'] as const).filter(
+          (k) => fa[k] === null,
+        ),
+        warnings:
+          stale.length > 0
+            ? [`Some inputs are stale and may not reflect your current state: ${stale.join(', ')}.`]
+            : [],
+      },
+    );
+  }
+
+  /** VO2 max estimates. Garmin updates them only after qualifying activities, so the default range is 30 days. */
+  async getVo2Max(
+    startDate?: string,
+    endDate?: string,
+  ): Promise<Envelope<DaysData<Vo2MaxDay> & { latest: Vo2MaxDay | null }>> {
+    this.requireCapability('vo2Max');
+    const end = this.date(endDate);
+    const range = this.range(startDate ?? addDays(end, -(Math.min(VO2_DEFAULT_DAYS, this.maxRangeDays) - 1)), end);
+    const fetched = await this.load(`vo2:${range.startDate}:${range.endDate}`, this.ttlMs('daily', range), async () =>
+      validate(z.array(vo2MaxDaySchema), await this.provider.getVo2Max({ range, timeZone: this.timeZone })),
+    );
+    const env = this.days(range, fetched, ['generic', 'cycling'], {
+      generic: stats(
+        'ml/kg/min',
+        fetched.value.map((d) => d.generic),
+      ),
+      cycling: stats(
+        'ml/kg/min',
+        fetched.value.map((d) => d.cycling),
+      ),
+    });
+    // Days without a new estimate are normal for VO2 max, so they do not make the result partial.
+    return {
+      ...env,
+      partial: false,
+      warnings: env.warnings.filter((w) => !w.includes('requested days have no data')),
+      data: { ...env.data, latest: fetched.value.at(-1) ?? null },
+    };
   }
 
   async getWeight(

@@ -5,11 +5,13 @@ import {
   activitySchema,
   bodyBatterySchema,
   dailySummarySchema,
+  fitnessAgeSchema,
   heartRateDaySchema,
   hrvNightSchema,
   sleepSchema,
   stepsDaySchema,
   stressDaySchema,
+  vo2MaxDaySchema,
   weightMeasurementSchema,
   type Metric,
 } from '../garmin/types.js';
@@ -290,6 +292,46 @@ export function registerTools(server: McpServer, { service, logger }: ToolDeps):
       ),
     },
     (i) => service.getWeight(i.startDate, i.endDate),
+  );
+
+  add(
+    'fitnessAge',
+    'get_fitness_age',
+    {
+      title: 'Fitness age',
+      description:
+        'Garmin fitness age as of a local date (default today): fitness age, actual age, achievable and previous fitness age, and the contributing components (such as vigorous days and minutes, resting heart rate, BMI or body fat) with current and target values. Includes the change since the previous value.',
+      inputSchema: z.object({ date: date.optional() }),
+      outputSchema: envelopeSchema(
+        fitnessAgeSchema
+          .extend({
+            derived: z.object({
+              derived: z.literal(true),
+              method: z.string(),
+              changeSincePrevious: z.number().nullable(),
+              yearsVersusActualAge: z.number().nullable(),
+            }),
+          })
+          .nullable(),
+      ),
+    },
+    (i) => service.getFitnessAge(i.date),
+  );
+
+  add(
+    'vo2Max',
+    'get_vo2_max',
+    {
+      title: 'VO2 max',
+      description:
+        'VO2 max estimates (ml/kg/min) per day for running/walking ("generic") and cycling, with the latest value and statistics. Garmin only updates VO2 max after qualifying activities, so days without an estimate are normal. Defaults to the last 30 days.',
+      inputSchema: z.object({
+        startDate: date.optional().describe('Inclusive start date; defaults to 29 days before endDate'),
+        endDate: date.optional().describe('Inclusive end date; defaults to today'),
+      }),
+      outputSchema: envelopeSchema(daysOf(vo2MaxDaySchema).extend({ latest: vo2MaxDaySchema.nullable() })),
+    },
+    (i) => service.getVo2Max(i.startDate, i.endDate),
   );
 
   add(

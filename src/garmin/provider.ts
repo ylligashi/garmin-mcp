@@ -4,12 +4,14 @@ import type {
   ActivityDetails,
   BodyBattery,
   DailySummary,
+  FitnessAge,
   HeartRateDay,
   HrvNight,
   Metric,
   Sleep,
   StepsDay,
   StressDay,
+  Vo2MaxDay,
   WeightMeasurement,
 } from './types.js';
 
@@ -62,6 +64,9 @@ export interface GarminProvider {
   getStress(query: DayQuery): Promise<StressDay[]>;
   getSteps(query: DayQuery): Promise<StepsDay[]>;
   getWeight(query: DayQuery): Promise<WeightMeasurement[]>;
+  /** Latest fitness age on or before `date`, or null if none exists. */
+  getFitnessAge(date: string, options?: { signal?: AbortSignal }): Promise<FitnessAge | null>;
+  getVo2Max(query: DayQuery): Promise<Vo2MaxDay[]>;
   listActivities(query: ActivityQuery): Promise<ActivityPage>;
   /** Returns null if the activity does not exist for the configured account. */
   getActivityDetails(activityId: string, options?: { signal?: AbortSignal }): Promise<ActivityDetails | null>;

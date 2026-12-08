@@ -1,0 +1,37 @@
+[
+  {
+    "chronologicalAge": 40,
+    "fitnessAge": 36.4,
+    "achievableFitnessAge": 33.9,
+    "previousFitnessAge": 36.9,
+    "components": {
+      "bmi": {
+        "value": 24.1,
+        "targetValue": 23.0,
+        "improvementValue": 1.1,
+        "potentialAge": 35.8,
+        "priority": 3,
+        "stale": true,
+        "staleInputs": ["weight"],
+        "lastMeasurementDate": "2026-10-02"
+      },
+      "rhr": { "value": 55, "priority": 2, "stale": false, "lastMeasurementDate": "2026-12-01" },
+      "vigorousDaysAvg": {
+        "value": 1.2,
+        "targetValue": 3,
+        "improvementValue": 1.8,
+        "potentialAge": 34.6,
+        "priority": 1,
+        "stale": false,
+        "numOfWeeksForIm": 4
+      },
+      "unusedComponent": null
+    },
+    "lastUpdated": "2026-11-30T05:12:00.0"
+  },
+  {
+    "chronologicalAge": 40,
+    "fitnessAge": 36.9,
+    "lastUpdated": "2026-11-20T05:00:00.0"
+  }
+]

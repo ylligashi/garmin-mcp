@@ -57,6 +57,8 @@ The OpenAPI document lists 28 `GET` paths on two hosts: `personal.connectapi.gar
 | `get_weight`           | `/weight-service/weight/all/{start}/{end}`              | 364 days                         |
 | `get_activities`       | `/activitylist-service/activities/search/activities`    | paginated (`start`, `limit`)     |
 | `get_activity_details` | `/activity-service/activity/{id}`                       | —                                |
+| `get_fitness_age`      | `/fitnessage-service/fitnessage/v2/{calendarDate}`      | single date (latest as of it)    |
+| `get_vo2_max`          | `/metrics-service/metrics/maxmet/daily/{start}/{end}`   | not stated (we chunk to 28 days) |
 
 Heart rate needs one request per day, at most 4 at a time, so a 90-day heart rate query makes 90 upstream calls. Keep heart rate ranges short.
 
@@ -92,31 +94,35 @@ General rules:
 - A zero duration, distance, heart rate or HRV value means "not recorded" and becomes `null`.
 - Days with no mapped values are omitted.
 
-| Tool                   | Our field                                 | Upstream field                                                                                         |
-| ---------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `get_sleep`            | `date`                                    | `calendarDate` (assumed to be the wake-up date)                                                        |
-|                        | `startTime`, `endTime`                    | `sleepStartTimestampGMT`, `sleepEndTimestampGMT`                                                       |
-|                        | `durationSeconds`                         | `sleepTimeSeconds` (naps excluded). Nights with 0 are dropped.                                         |
-|                        | `deep…`, `light…`, `rem…`, `awakeSeconds` | `deepSleepSeconds`, `lightSleepSeconds`, `remSleepSeconds`, `awakeSleepSeconds`                        |
-|                        | `sleepScore`                              | `sleepScores.overall.value` (key assumed; the document does not list the keys)                         |
-| `get_body_battery`     | `charged`, `drained`                      | `charged`, `drained`                                                                                   |
-|                        | `highest`, `lowest`, `samples`            | calculated from `bodyBatteryValuesArray`, using the `bodyBatteryLevel` column                          |
-| `get_heart_rate`       | `restingBpm`, `minBpm`, `maxBpm`          | `restingHeartRate`, `minHeartRate`, `maxHeartRate`                                                     |
-|                        | `averageBpm`                              | mean of `heartRateValues`, calculated by this server (the API has no daily average)                    |
-| `get_hrv`              | `lastNightAverageMs`, `weeklyAverageMs`   | `hrvSummaries[].lastNightAvg`, `weeklyAvg`                                                             |
-|                        | `baselineLowMs`, `baselineHighMs`         | `baseline.balancedLow`, `baseline.balancedUpper`                                                       |
-|                        | `status`                                  | `status`, lowercased; `NONE` and `INVALID` become `null`. HTTP 204 means no data.                      |
-| `get_stress`           | `averageLevel`                            | `values.overallStressLevel`                                                                            |
-|                        | `maxLevel`, `samples`                     | always `null` or absent: this endpoint has no daily maximum and no intraday readings                   |
-| `get_steps`            | `steps`, `distanceMeters`, `goal`         | `totalSteps`, `totalDistance`, `stepGoal`. Days where steps and distance are both 0 are dropped.       |
-| `get_weight`           | `date`, `timestamp`                       | `calendarDate`, `timestampGMT`                                                                         |
-|                        | `weightKg`                                | `weight` (documented as kg; values above 500 are treated as grams)                                     |
-|                        | `bmi`, `bodyFatPercent`                   | `bmi`, `bodyFat`                                                                                       |
-| `get_activities`       | `id`, `name`, `type`                      | `activityId`, `activityName`, `activityType.typeKey`                                                   |
-|                        | `startTime`                               | `beginTimestamp`, falling back to `startTimeGMT`                                                       |
-|                        | duration, distance, calories, heart rate  | `duration`, `distance`, `calories`, `averageHR`, `maxHR`                                               |
-| `get_activity_details` | elevation, speed, training effect         | `summaryDTO`: `elevationGain`, `averageSpeed`, `maxSpeed`, `trainingEffect`, `anaerobicTrainingEffect` |
-|                        | `laps`                                    | always `null`: the documented API has typed split summaries, not laps                                  |
+| Tool                   | Our field                                 | Upstream field                                                                                                      |
+| ---------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `get_sleep`            | `date`                                    | `calendarDate` (assumed to be the wake-up date)                                                                     |
+|                        | `startTime`, `endTime`                    | `sleepStartTimestampGMT`, `sleepEndTimestampGMT`                                                                    |
+|                        | `durationSeconds`                         | `sleepTimeSeconds` (naps excluded). Nights with 0 are dropped.                                                      |
+|                        | `deep…`, `light…`, `rem…`, `awakeSeconds` | `deepSleepSeconds`, `lightSleepSeconds`, `remSleepSeconds`, `awakeSleepSeconds`                                     |
+|                        | `sleepScore`                              | `sleepScores.overall.value` (key assumed; the document does not list the keys)                                      |
+| `get_body_battery`     | `charged`, `drained`                      | `charged`, `drained`                                                                                                |
+|                        | `highest`, `lowest`, `samples`            | calculated from `bodyBatteryValuesArray`, using the `bodyBatteryLevel` column                                       |
+| `get_heart_rate`       | `restingBpm`, `minBpm`, `maxBpm`          | `restingHeartRate`, `minHeartRate`, `maxHeartRate`                                                                  |
+|                        | `averageBpm`                              | mean of `heartRateValues`, calculated by this server (the API has no daily average)                                 |
+| `get_hrv`              | `lastNightAverageMs`, `weeklyAverageMs`   | `hrvSummaries[].lastNightAvg`, `weeklyAvg`                                                                          |
+|                        | `baselineLowMs`, `baselineHighMs`         | `baseline.balancedLow`, `baseline.balancedUpper`                                                                    |
+|                        | `status`                                  | `status`, lowercased; `NONE` and `INVALID` become `null`. HTTP 204 means no data.                                   |
+| `get_stress`           | `averageLevel`                            | `values.overallStressLevel`                                                                                         |
+|                        | `maxLevel`, `samples`                     | always `null` or absent: this endpoint has no daily maximum and no intraday readings                                |
+| `get_steps`            | `steps`, `distanceMeters`, `goal`         | `totalSteps`, `totalDistance`, `stepGoal`. Days where steps and distance are both 0 are dropped.                    |
+| `get_weight`           | `date`, `timestamp`                       | `calendarDate`, `timestampGMT`                                                                                      |
+|                        | `weightKg`                                | `weight` (documented as kg; values above 500 are treated as grams)                                                  |
+|                        | `bmi`, `bodyFatPercent`                   | `bmi`, `bodyFat`                                                                                                    |
+| `get_activities`       | `id`, `name`, `type`                      | `activityId`, `activityName`, `activityType.typeKey`                                                                |
+|                        | `startTime`                               | `beginTimestamp`, falling back to `startTimeGMT`                                                                    |
+|                        | duration, distance, calories, heart rate  | `duration`, `distance`, `calories`, `averageHR`, `maxHR`                                                            |
+| `get_activity_details` | elevation, speed, training effect         | `summaryDTO`: `elevationGain`, `averageSpeed`, `maxSpeed`, `trainingEffect`, `anaerobicTrainingEffect`              |
+|                        | `laps`                                    | always `null`: the documented API has typed split summaries, not laps                                               |
+| `get_fitness_age`      | ages                                      | `fitnessAge`, `chronologicalAge`, `achievableFitnessAge`, `previousFitnessAge` from the most recently updated entry |
+|                        | `components[]`                            | `components` map; keys passed through unchanged (the document does not list them), sorted by `priority`             |
+|                        | `derived`                                 | change since previous and difference from actual age, calculated by this server                                     |
+| `get_vo2_max`          | `generic`, `cycling`                      | `generic` / `cycling` `.vo2MaxPreciseValue`, falling back to `vo2MaxValue`; 0 becomes `null`                        |
 
 Activity paging: the server asks for `limit + 1` items to learn whether another page exists, because the API returns no total. The `activityType` filter is passed to Garmin, which accepts only **parent** type keys such as `running` or `cycling`.
 
@@ -128,6 +134,8 @@ Activity paging: the server asks for `limit + 1` items to learn whether another 
 - Weight is in kilograms, as documented.
 - Heart rate on a day with no data returns an empty body or an object without values, not an error.
 - `get_activity_details` returns 404 for an id that does not exist.
+- Fitness age component keys (for example whether resting heart rate is `rhr`) and whether the array can hold more than one entry.
+- VO2 max entries carry `calendarDate` inside `generic`/`cycling`, and days without an estimate are simply absent.
 
 ## Devices
 

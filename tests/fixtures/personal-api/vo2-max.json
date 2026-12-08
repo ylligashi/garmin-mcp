@@ -1,0 +1,17 @@
+[
+  {
+    "userId": 1,
+    "generic": { "calendarDate": "2026-11-29", "vo2MaxPreciseValue": 47.6, "vo2MaxValue": 48 },
+    "cycling": null
+  },
+  {
+    "userId": 1,
+    "generic": { "calendarDate": "2026-12-01", "vo2MaxValue": 48 },
+    "cycling": { "calendarDate": "2026-12-01", "vo2MaxPreciseValue": 44.2, "vo2MaxValue": 44 }
+  },
+  {
+    "userId": 1,
+    "generic": { "calendarDate": "2026-11-30", "vo2MaxPreciseValue": 0 }
+  },
+  { "userId": 1 }
+]

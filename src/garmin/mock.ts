@@ -6,6 +6,7 @@ import {
   type ActivityDetails,
   type BodyBattery,
   type DailySummary,
+  type FitnessAge,
   type HeartRateDay,
   type HrvNight,
   type Metric,
@@ -13,6 +14,7 @@ import {
   type Sleep,
   type StepsDay,
   type StressDay,
+  type Vo2MaxDay,
   type WeightMeasurement,
 } from './types.js';
 
@@ -246,6 +248,61 @@ export class MockGarminProvider implements GarminProvider {
           bodyFatPercent: r() < 0.5 ? null : Math.round((16 + r() * 3) * 10) / 10,
         },
       ];
+    });
+  }
+
+  async getFitnessAge(date: string): Promise<FitnessAge | null> {
+    // Stable within a month so repeated calls agree.
+    const r = rng(`fitness-age:${date.slice(0, 7)}`);
+    const fitnessAge = Math.round((30 + r() * 4) * 10) / 10;
+    return {
+      date,
+      fitnessAge,
+      chronologicalAge: 35,
+      achievableFitnessAge: Math.round((fitnessAge - 1.5) * 10) / 10,
+      previousFitnessAge: Math.round((fitnessAge - 0.3) * 10) / 10,
+      lastUpdated: `${date}T06:00:00.000Z`,
+      invalidReason: null,
+      components: [
+        {
+          key: 'rhr',
+          value: between(r, 46, 56),
+          targetValue: 46,
+          improvementValue: null,
+          potentialAge: null,
+          priority: 2,
+          stale: false,
+          lastMeasurementDate: date,
+        },
+        {
+          key: 'vigorousDaysAvg',
+          value: Math.round(r() * 20) / 10,
+          targetValue: 3,
+          improvementValue: null,
+          potentialAge: fitnessAge - 1,
+          priority: 1,
+          stale: false,
+          lastMeasurementDate: date,
+        },
+        {
+          key: 'bmi',
+          value: Math.round((22 + r()) * 10) / 10,
+          targetValue: null,
+          improvementValue: null,
+          potentialAge: null,
+          priority: 3,
+          stale: r() < 0.3,
+          lastMeasurementDate: null,
+        },
+      ],
+    };
+  }
+
+  async getVo2Max(q: DayQuery): Promise<Vo2MaxDay[]> {
+    return eachDate(q.range).flatMap((date) => {
+      const r = rng(`vo2:${date}`);
+      if (r() < 0.4) return [];
+      return [{ date, generic: Math.round((50 + r() * 3) * 10) / 10, cycling: r() < 0.7 ? null : between(r, 46, 50) }];
     });
   }
 

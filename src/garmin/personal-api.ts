@@ -10,18 +10,23 @@ import {
   mapActivity,
   mapActivityDetails,
   mapBodyBattery,
+  mapFitnessAge,
   mapHeartRate,
   mapHrv,
   mapSleep,
   mapSteps,
   mapStress,
+  mapVo2Max,
   mapWeight,
+  toIsoInstant,
   upstreamActivity,
   upstreamActivityDetails,
   upstreamBodyBattery,
+  upstreamFitnessAge,
   upstreamHeartRate,
   upstreamHrvDocument,
   upstreamHrvSummary,
+  upstreamMaxMet,
   upstreamSleep,
   upstreamSteps,
   upstreamStress,
@@ -33,12 +38,14 @@ import type {
   ActivityDetails,
   BodyBattery,
   DailySummary,
+  FitnessAge,
   HeartRateDay,
   HrvNight,
   Metric,
   Sleep,
   StepsDay,
   StressDay,
+  Vo2MaxDay,
   WeightMeasurement,
 } from './types.js';
 
@@ -61,6 +68,8 @@ export const STEPS_PATH = '/usersummary-service/stats/steps/daily';
 export const WEIGHT_PATH = '/weight-service/weight/all';
 export const ACTIVITIES_PATH = '/activitylist-service/activities/search/activities';
 export const ACTIVITY_PATH = '/activity-service/activity';
+export const FITNESS_AGE_PATH = '/fitnessage-service/fitnessage/v2';
+export const VO2_MAX_PATH = '/metrics-service/metrics/maxmet/daily';
 
 // Per-request range limits stated in the OpenAPI document.
 const DAILY_SUMMARIES_MAX_DAYS = 365;
@@ -71,6 +80,8 @@ const STEPS_MAX_DAYS = 28;
 const WEIGHT_MAX_DAYS = 364;
 /** Not stated for HRV; kept small to be safe. */
 const HRV_MAX_DAYS = 28;
+/** Not stated for VO2 max; kept small to be safe. */
+const VO2_MAX_MAX_DAYS = 28;
 /** Heart rate is one request per day; limit parallel requests. */
 const HEART_RATE_CONCURRENCY = 4;
 /** Tokens last about 24 hours; renew well before expiry. */
@@ -223,6 +234,8 @@ export class PersonalApiProvider implements GarminProvider {
     'weight',
     'activities',
     'activityDetails',
+    'fitnessAge',
+    'vo2Max',
   ]);
 
   private readonly api: HttpClient;
@@ -443,5 +456,32 @@ export class PersonalApiProvider implements GarminProvider {
       throw new AppError('UPSTREAM_INVALID_RESPONSE', 'Garmin returned an unexpected activity format.');
     }
     return details;
+  }
+
+  async getFitnessAge(date: string, options: { signal?: AbortSignal } = {}): Promise<FitnessAge | null> {
+    const body = await this.api.getJson(`${FITNESS_AGE_PATH}/${segment(date)}`, undefined, options);
+    const items = arrayItems(body);
+    if (items === undefined) {
+      throw new AppError('UPSTREAM_INVALID_RESPONSE', 'Garmin returned an unexpected fitness age format.');
+    }
+    // The endpoint returns the latest calculation as of the date; prefer the most recently updated entry.
+    const parsed = items
+      .map((item) => upstreamFitnessAge.safeParse(item))
+      .filter((r) => r.success)
+      .map((r) => r.data)
+      .sort((a, b) => (toIsoInstant(b.lastUpdated) ?? '').localeCompare(toIsoInstant(a.lastUpdated) ?? ''));
+    const latest = parsed[0];
+    return latest ? mapFitnessAge(date, latest) : null;
+  }
+
+  getVo2Max(query: DayQuery): Promise<Vo2MaxDay[]> {
+    return this.collect(query, {
+      label: 'VO2 max',
+      maxDays: VO2_MAX_MAX_DAYS,
+      request: (c) => ({ path: `${VO2_MAX_PATH}/${segment(c.startDate)}/${segment(c.endDate)}` }),
+      items: arrayItems,
+      schema: upstreamMaxMet,
+      map: mapVo2Max,
+    });
   }
 }

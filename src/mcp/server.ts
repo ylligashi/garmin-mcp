@@ -19,6 +19,7 @@ const INSTRUCTIONS = [
   'Statistics under `statistics` and `comparison` are calculated by this server, not by Garmin. Do not give medical diagnoses.',
   'Answer with context, not only raw numbers: compare a day or night with the recent average (get_sleep_patterns, get_weekly_summary), point out notable changes, and convert seconds to hours and minutes.',
   'When a result covers several days and you can render charts or tables, show the daily values as a chart (for example sleep duration and stages per night, or steps per day) followed by a short summary.',
+  'For a single headline value (fitness age, VO2 max, sleep for one night), lead with the value, then a short table of what changed and why, using the comparison and component fields.',
 ].join(' ');
 
 /** Builds a new MCP server instance. Cheap enough to create per request. */

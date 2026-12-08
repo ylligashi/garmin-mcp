@@ -4,12 +4,15 @@ import {
   type Activity,
   type ActivityDetails,
   type BodyBattery,
+  type FitnessAge,
+  type FitnessAgeComponent,
   type HeartRateDay,
   type HrvNight,
   type Sample,
   type Sleep,
   type StepsDay,
   type StressDay,
+  type Vo2MaxDay,
   type WeightMeasurement,
 } from './types.js';
 
@@ -372,4 +375,70 @@ export function mapActivityDetails(raw: z.infer<typeof upstreamActivityDetails>)
     // The documented API exposes typed split summaries, not laps.
     laps: null,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Fitness age: GET /fitnessage-service/fitnessage/v2/{calendarDate} -> FitnessAgeDTO[]
+
+const upstreamFitnessAgeComponent = z.object({
+  value: num,
+  targetValue: num,
+  improvementValue: num,
+  potentialAge: num,
+  priority: num,
+  stale: z.boolean().nullish(),
+  lastMeasurementDate: z.string().nullish(),
+});
+
+export const upstreamFitnessAge = z.object({
+  chronologicalAge: num,
+  fitnessAge: num,
+  achievableFitnessAge: num,
+  previousFitnessAge: num,
+  // Component names are not listed in the OpenAPI document, so they are passed through unchanged.
+  components: z.record(z.string(), upstreamFitnessAgeComponent.nullish()).nullish(),
+  lastUpdated: instantLike,
+  invalidReason: z.string().nullish(),
+});
+
+export function mapFitnessAge(date: string, raw: z.infer<typeof upstreamFitnessAge>): FitnessAge | null {
+  const components: FitnessAgeComponent[] = Object.entries(raw.components ?? {})
+    .filter((entry): entry is [string, NonNullable<(typeof entry)[1]>] => entry[1] !== null && entry[1] !== undefined)
+    .map(([key, c]) => ({
+      key,
+      value: value(c.value),
+      targetValue: value(c.targetValue),
+      improvementValue: value(c.improvementValue),
+      potentialAge: positive(c.potentialAge),
+      priority: value(c.priority),
+      stale: c.stale ?? null,
+      lastMeasurementDate: c.lastMeasurementDate ?? null,
+    }))
+    .sort((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity));
+  const result: FitnessAge = {
+    date,
+    fitnessAge: positive(raw.fitnessAge),
+    chronologicalAge: positive(raw.chronologicalAge),
+    achievableFitnessAge: positive(raw.achievableFitnessAge),
+    previousFitnessAge: positive(raw.previousFitnessAge),
+    lastUpdated: toIsoInstant(raw.lastUpdated),
+    invalidReason: raw.invalidReason?.trim() || null,
+    components,
+  };
+  return result.fitnessAge === null && result.invalidReason === null && components.length === 0 ? null : result;
+}
+
+// ---------------------------------------------------------------------------
+// VO2 max: GET /metrics-service/metrics/maxmet/daily/{start}/{end} -> MaxMetDTO[]
+
+const upstreamVo2 = z
+  .object({ calendarDate: z.string().nullish(), vo2MaxPreciseValue: num, vo2MaxValue: num })
+  .nullish();
+export const upstreamMaxMet = z.object({ generic: upstreamVo2, cycling: upstreamVo2 });
+
+export function mapVo2Max(raw: z.infer<typeof upstreamMaxMet>): Vo2MaxDay | null {
+  const date = raw.generic?.calendarDate ?? raw.cycling?.calendarDate;
+  if (!date) return null;
+  const pick = (v: z.infer<typeof upstreamVo2>) => positive(v?.vo2MaxPreciseValue ?? v?.vo2MaxValue);
+  return { date: date.slice(0, 10), generic: pick(raw.generic), cycling: pick(raw.cycling) };
 }

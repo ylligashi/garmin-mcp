@@ -133,6 +133,37 @@ export const weightMeasurementSchema = z.object({
 });
 export type WeightMeasurement = z.infer<typeof weightMeasurementSchema>;
 
+export const fitnessAgeComponentSchema = z.object({
+  key: z.string().describe('Component name as reported by Garmin (e.g. vigorous days, resting heart rate, BMI)'),
+  value: nullableNumber.describe('Current value'),
+  targetValue: nullableNumber.describe('Value that would give the best possible fitness age'),
+  improvementValue: nullableNumber.describe('Difference between current and target value'),
+  potentialAge: nullableNumber.describe('Fitness age if the target were reached'),
+  priority: nullableNumber,
+  stale: z.boolean().nullable().describe('True if the input has not been updated recently'),
+  lastMeasurementDate: z.string().nullable(),
+});
+export type FitnessAgeComponent = z.infer<typeof fitnessAgeComponentSchema>;
+
+export const fitnessAgeSchema = z.object({
+  date: isoDate.describe('Date the value is valid as of (latest calculation on or before it)'),
+  fitnessAge: nullableNumber.describe('Years'),
+  chronologicalAge: nullableNumber.describe('Actual age in years'),
+  achievableFitnessAge: nullableNumber.describe('Best reachable fitness age in years'),
+  previousFitnessAge: nullableNumber.describe('Previous calculated fitness age in years'),
+  lastUpdated: z.string().nullable().describe('When Garmin last recalculated it'),
+  invalidReason: z.string().nullable().describe('Why no fitness age is available, if so'),
+  components: z.array(fitnessAgeComponentSchema),
+});
+export type FitnessAge = z.infer<typeof fitnessAgeSchema>;
+
+export const vo2MaxDaySchema = z.object({
+  date: isoDate,
+  generic: nullableNumber.describe('VO2 max (ml/kg/min) from running and walking'),
+  cycling: nullableNumber.describe('VO2 max (ml/kg/min) from cycling'),
+});
+export type Vo2MaxDay = z.infer<typeof vo2MaxDaySchema>;
+
 export const METRICS = [
   'dailySummary',
   'sleep',
@@ -144,6 +175,8 @@ export const METRICS = [
   'activityDetails',
   'steps',
   'weight',
+  'fitnessAge',
+  'vo2Max',
 ] as const;
 export type Metric = (typeof METRICS)[number];
 

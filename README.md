@@ -10,7 +10,7 @@ A self-hosted, **read-only** [Model Context Protocol](https://modelcontextprotoc
 
 ## Features
 
-- Twelve read-only tools: daily summary, sleep, Body Battery, heart rate, HRV, stress, steps, weight, activities, and activity details, plus sleep patterns and a weekly summary that compare recent days with your own 4-week baseline.
+- Fourteen read-only tools: daily summary, sleep, Body Battery, heart rate, HRV, stress, steps, weight, fitness age, VO2 max, activities, and activity details, plus sleep patterns and a weekly summary that compare recent days with your own 4-week baseline.
 - Every response states its source, time zone, period, coverage, missing metrics and warnings. Missing values are `null` and never `0`.
 - Two transports:
   - **stdio** for local clients. It opens no network listener.
@@ -31,6 +31,8 @@ A self-hosted, **read-only** [Model Context Protocol](https://modelcontextprotoc
 | `get_activity_details` | ✅            | built, not yet verified  |
 | `get_sleep_patterns`   | ✅            | built, not yet verified  |
 | `get_weekly_summary`   | ✅            | built, not yet verified  |
+| `get_fitness_age`      | ✅            | built, not yet verified  |
+| `get_vo2_max`          | ✅            | built, not yet verified  |
 
 "Built" means mapped from the official OpenAPI document and tested against synthetic fixtures. A tool is marked verified only after it has been checked against the live API.
 

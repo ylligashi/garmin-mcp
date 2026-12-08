@@ -148,7 +148,7 @@ describe('HTTP transport', () => {
     const client = new Client({ name: 'http-test', version: '1.0.0' });
     await client.connect(transport);
     const { tools } = await client.listTools();
-    expect(tools.length).toBe(12);
+    expect(tools.length).toBe(14);
     const result = await client.callTool({ name: 'get_daily_summary', arguments: { date: '2026-11-30' } });
     expect(result.isError).toBeFalsy();
     expect(result.structuredContent).toMatchObject({ synthetic: true, period: { startDate: '2026-11-30' } });
