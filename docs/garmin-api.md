@@ -1,6 +1,6 @@
 # Garmin Personal API: verified facts
 
-Accessed **2026-12-08**. These facts come only from public Garmin pages. No live call has been made yet, because that needs the owner's own key and their approval. Treat everything under "Open questions" as unverified.
+Accessed **2026-12-08**. These facts come only from public Garmin pages, including the OpenAPI document ("Garmin Connect Personal API", version 1.0.0) behind the swagger page. No live call has been made yet, because that needs the owner's own key and their approval. Treat everything under "Open questions" as unverified.
 
 ## Sources
 
@@ -32,7 +32,7 @@ This project does not copy or redistribute Garmin documentation or SDK code. It 
 
 3. Data requests send `Authorization: Bearer <access token>`.
 
-What the adapter will do:
+What the adapter (`src/garmin/personal-api.ts`) does:
 
 - Read the expiry from the JWT `exp` claim, but never trust the JWT for anything else.
 - Exchange the key again when less than about 1 hour of validity remains, or on a 401 (at most once per request).
@@ -41,11 +41,11 @@ What the adapter will do:
 
 ## Endpoints (from the public swagger)
 
-The adapter will be built from these. The range limits are the documented maximums, and our `MAX_RANGE_DAYS` (default 90) is applied on top of them. Requests longer than an upstream limit must be split into chunks.
+The OpenAPI document lists 28 `GET` paths on two hosts: `personal.connectapi.garmin.com` and `personal.connectapi.garmin.cn` (`GARMIN_REGION=cn`). The token endpoint is not part of it; it is documented on the overview page. Only endpoints named here are used. The range limits are the documented maximums, and our `MAX_RANGE_DAYS` (default 90) is applied on top of them. Requests longer than an upstream limit must be split into chunks.
 
 | Tool                   | Endpoint                                                | Upstream range limit |
 | ---------------------- | ------------------------------------------------------- | -------------------- |
-| `get_daily_summary`    | `/usersummary-service/v2/dailysummaries`                | 1 year               |
+| `get_daily_summary`    | `/usersummary-service/v2/dailysummaries` (implemented)  | 1 year               |
 | `get_sleep`            | `/sleep-service/sleep/dailySleepSummariesByDate`        | 31 days              |
 | `get_heart_rate`       | `/wellness-service/wellness/dailyHeartRate?date=`       | single day           |
 | `get_hrv`              | `/hrv-service/hrv/daily/{from}/{to}`                    | not stated           |
@@ -55,6 +55,27 @@ The adapter will be built from these. The range limits are the documented maximu
 | `get_weight`           | `/weight-service/weight/all/{start}/{end}`              | 364 days             |
 | `get_activities`       | `/activitylist-service/activities/search/activities`    | paginated            |
 | `get_activity_details` | `/activity-service/activity/{id}`                       | —                    |
+
+## Daily summary mapping
+
+`GET /usersummary-service/v2/dailysummaries?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD` returns `{ "data": [UserDailySummaryV2DTO, ...] }`. The adapter parses it with a tolerant schema (unknown fields ignored, every field optional) and maps:
+
+| Our field                                 | Upstream field                                    |
+| ----------------------------------------- | ------------------------------------------------- |
+| `date`                                    | `calendarDate`                                    |
+| `steps`, `distanceMeters`                 | `movement.steps.value`, `.distanceInMeters`       |
+| `activeCalories`, `totalCalories`         | `calories.burnedActive`, `calories.burnedTotal`   |
+| `restingHeartRateBpm`, `min…`, `max…`     | `heartRate.restingValue`, `minValue`, `maxValue`  |
+| `averageStressLevel`                      | `stress.avgLevel`                                 |
+| `bodyBatteryHighest`, `bodyBatteryLowest` | `bodyBattery.maxValue`, `bodyBattery.minValue`    |
+| `intensityMinutes`                        | `intensityMinutes.moderate + vigorous`            |
+| `sleepDurationSeconds`                    | always `null`: the v2 summary has no sleep fields |
+
+Choices to confirm in the live check:
+
+- `intensityMinutes` is actual minutes. Garmin's weekly goal credits vigorous minutes twice; that credit is not applied here.
+- Negative heart rate, stress and Body Battery values are treated as "not enough data" and become `null`.
+- Days whose mapped fields are all `null` are omitted, matching the provider contract.
 
 ## Devices
 

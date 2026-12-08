@@ -33,6 +33,18 @@ describe('loadConfig', () => {
     expect(issues({})).toEqual([expect.stringContaining('GARMIN_PROVIDER')]);
   });
 
+  it('requires an API key for the garmin provider and keeps it out of errors', () => {
+    expect(issues({ GARMIN_PROVIDER: 'garmin' })).toEqual([expect.stringContaining('GARMIN_API_KEY')]);
+    expect(issues({ GARMIN_PROVIDER: 'garmin', GARMIN_API_KEY: '   ' })).toEqual([
+      expect.stringContaining('GARMIN_API_KEY'),
+    ]);
+    const c = loadConfig({ GARMIN_PROVIDER: 'garmin', GARMIN_API_KEY: 'synthetic-test-key' });
+    expect(c.provider).toBe('garmin');
+    expect(c.garmin).toEqual({ apiKey: 'synthetic-test-key', region: 'global' });
+    expect(loadConfig({ GARMIN_PROVIDER: 'mock', GARMIN_API_KEY: 'synthetic-test-key' }).garmin).toBeUndefined();
+    expect(issues({ GARMIN_PROVIDER: 'garmin', GARMIN_API_KEY: 'k', GARMIN_REGION: 'eu' })).toHaveLength(1);
+  });
+
   it('rejects invalid time zones', () => {
     expect(issues({ GARMIN_PROVIDER: 'mock', TZ: 'Not/AZone' })).toEqual([expect.stringContaining('IANA')]);
     expect(loadConfig({ GARMIN_PROVIDER: 'mock', TZ: 'America/Chicago' }).timeZone).toBe('America/Chicago');

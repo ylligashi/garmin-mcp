@@ -1,0 +1,37 @@
+{
+  "data": [
+    {
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "userProfilePk": 1,
+      "calendarDate": "2026-11-29",
+      "source": "GARMIN",
+      "includesWellnessData": true,
+      "includesActivityData": true,
+      "movement": {
+        "steps": { "goal": 8000, "value": 10234, "distanceInMeters": 7811.5 },
+        "floorsAscended": { "goal": 10, "value": 7 }
+      },
+      "calories": { "burnedResting": 1700, "burnedActive": 612, "burnedTotal": 2312 },
+      "heartRate": { "minValue": 47, "maxValue": 158, "restingValue": 52, "alertCount": 0 },
+      "intensityMinutes": { "goal": 150, "moderate": 20, "vigorous": 15 },
+      "stress": { "avgLevel": 31, "maxLevel": 88 },
+      "bodyBattery": { "minValue": 18, "maxValue": 86, "chargedValue": 60, "drainedValue": 55 },
+      "someFutureField": { "ignored": true }
+    },
+    {
+      "calendarDate": "2026-11-30",
+      "source": "garmin",
+      "includesWellnessData": true,
+      "movement": { "steps": { "goal": 8000, "value": 312 } },
+      "heartRate": { "minValue": null, "maxValue": null, "restingValue": null },
+      "stress": { "avgLevel": -1 },
+      "bodyBattery": { "minValue": -2, "maxValue": -2 }
+    },
+    {
+      "calendarDate": "2026-12-01",
+      "source": "garmin",
+      "includesWellnessData": false,
+      "includesActivityData": false
+    }
+  ]
+}

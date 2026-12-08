@@ -22,9 +22,11 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   MCP_TRANSPORT: z.enum(['stdio', 'streamable-http']).default('stdio'),
   MCP_SERVER_NAME: z.string().min(1).max(64).default('garmin-mcp'),
-  GARMIN_PROVIDER: z.enum(['mock'], {
-    error: 'GARMIN_PROVIDER must be "mock". The real Garmin adapter is not available yet (see docs/garmin-api.md).',
+  GARMIN_PROVIDER: z.enum(['mock', 'garmin'], {
+    error: 'GARMIN_PROVIDER must be "garmin" (Personal API) or "mock" (synthetic data).',
   }),
+  GARMIN_API_KEY: optionalString,
+  GARMIN_REGION: z.enum(['global', 'cn']).default('global'),
   TZ: z
     .string()
     .default('UTC')
@@ -71,7 +73,9 @@ export interface AppConfig {
   nodeEnv: 'development' | 'production' | 'test';
   transport: 'stdio' | 'streamable-http';
   serverName: string;
-  provider: 'mock';
+  provider: 'mock' | 'garmin';
+  /** Present only for the garmin provider. Never log it. */
+  garmin: { apiKey: string; region: 'global' | 'cn' } | undefined;
   timeZone: string;
   maxRangeDays: number;
   cache: { enabled: boolean; maxEntries: number; ttlOverrideSeconds: number | undefined };
@@ -102,11 +106,18 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new ConfigError(parsed.error.issues.map((i) => `${i.path.join('.') || 'env'}: ${i.message}`));
   }
   const e = parsed.data;
+  if (e.GARMIN_PROVIDER === 'garmin' && !e.GARMIN_API_KEY) {
+    throw new ConfigError(['GARMIN_API_KEY is required when GARMIN_PROVIDER=garmin.']);
+  }
   const base: AppConfig = {
     nodeEnv: e.NODE_ENV,
     transport: e.MCP_TRANSPORT,
     serverName: e.MCP_SERVER_NAME,
     provider: e.GARMIN_PROVIDER,
+    garmin:
+      e.GARMIN_PROVIDER === 'garmin' && e.GARMIN_API_KEY
+        ? { apiKey: e.GARMIN_API_KEY, region: e.GARMIN_REGION }
+        : undefined,
     timeZone: e.TZ,
     maxRangeDays: e.MAX_RANGE_DAYS,
     cache: { enabled: e.CACHE_ENABLED, maxEntries: e.CACHE_MAX_ENTRIES, ttlOverrideSeconds: e.CACHE_TTL_SECONDS },

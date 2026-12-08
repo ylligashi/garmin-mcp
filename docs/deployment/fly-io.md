@@ -28,7 +28,11 @@ To cut cost, set `auto_stop_machines = "stop"` and `min_machines_running = 0`. T
 
    ```sh
    fly secrets set AUTH_ALLOWED_SUBJECT="$(cat ./subject.txt)"   # or type at an interactive prompt
+   # Garmin key: read it from a local file, then delete the file
+   printf 'GARMIN_API_KEY=%s\n' "$(cat ./garmin-key.txt)" | fly secrets import
    ```
+
+   Then set `GARMIN_PROVIDER = "garmin"` in your `fly.toml`.
 
 4. Deploy a single machine:
 

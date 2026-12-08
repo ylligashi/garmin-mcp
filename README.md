@@ -4,7 +4,7 @@ A self-hosted, **read-only** [Model Context Protocol](https://modelcontextprotoc
 
 > **Unofficial project.** This project is independent and is not affiliated with, endorsed by, or supported by Garmin. "Garmin" and "Garmin Connect" are trademarks of their owners. Nothing it returns is medical advice.
 
-> **Status: pre-release (v0.1).** The MCP server, both transports, OAuth protection and all tools work against a **synthetic data provider**. The real Garmin adapter is the next milestone, see [docs/decisions/0001-validation.md](docs/decisions/0001-validation.md).
+> **Status: pre-release (v0.1).** The MCP server, both transports, OAuth protection and all tools work against a **synthetic data provider**. The Garmin Personal API adapter currently serves `get_daily_summary` and has not yet been checked against the live API. See [docs/garmin-api.md](docs/garmin-api.md).
 
 ## Features
 
@@ -17,7 +17,7 @@ A self-hosted, **read-only** [Model Context Protocol](https://modelcontextprotoc
 
 | Tool                   | Mock provider | Garmin Personal API |
 | ---------------------- | ------------- | ------------------- |
-| `get_daily_summary`    | ✅            | planned             |
+| `get_daily_summary`    | ✅            | built, not verified |
 | `get_sleep`            | ✅            | planned             |
 | `get_body_battery`     | ✅            | planned             |
 | `get_heart_rate`       | ✅            | planned             |
@@ -55,6 +55,14 @@ To use it from an MCP client that supports stdio:
 ```
 
 You can also explore it interactively with the MCP Inspector: `npx @modelcontextprotocol/inspector node dist/index.js`.
+
+## Using your own Garmin data
+
+1. Create a Personal API key in Garmin Connect settings (see [docs/garmin-api.md](docs/garmin-api.md)).
+2. Put it in a local `.env` file that is never committed (`cp .env.example .env`), then set `GARMIN_PROVIDER=garmin` and fill in `GARMIN_API_KEY`. On Fly.io, use `fly secrets set` instead.
+3. Start the server as above, loading that file: `node --env-file=.env dist/index.js`.
+
+The server exchanges the key for a 24-hour access token, renews it automatically, and never logs either. Tools that the adapter does not support yet are not listed.
 
 ## Remote use
 

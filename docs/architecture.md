@@ -4,7 +4,7 @@
 MCP client ──stdio──────────────┐
                                 ├─► McpServer (tools) ─► HealthService ─► GarminProvider
 MCP client ──HTTPS /mcp─► Hono ─┘        │                    │              ├─ MockGarminProvider
-                 │                       │                    │              └─ (Personal API adapter, planned)
+                 │                       │                    │              └─ PersonalApiProvider
           Host/Origin/rate limit    Zod input/output     MemoryCache            │
           bearer auth (JWT/JWKS)    schemas              (TTL/LRU, coalescing)  HttpClient (timeouts,
                                                                                 retries, host allowlist)
@@ -30,7 +30,7 @@ MCP client ──HTTPS /mcp─► Hono ─┘        │                    │ 
   - the response envelope (`source`, `synthetic`, `timezone`, `period`, `coverage`, `missingMetrics`, `partial`, `warnings`, `fetchedAt`);
   - derived statistics;
   - opaque pagination cursors bound to the query.
-- **Provider.** The `GarminProvider` interface returns normalized domain types from `src/garmin/types.ts`. `MockGarminProvider` is deterministic and includes realistic gaps. The real adapter will use `HttpClient` and `RefreshingToken`, mapping the documented endpoints listed in [garmin-api.md](garmin-api.md).
+- **Provider.** The `GarminProvider` interface returns normalized domain types from `src/garmin/types.ts`. `MockGarminProvider` is deterministic and includes realistic gaps. `PersonalApiProvider` uses `HttpClient` and `RefreshingToken` and maps the documented endpoints listed in [garmin-api.md](garmin-api.md). It advertises only the metrics it maps, so tools for the rest are not registered.
 
 ## Invariants
 

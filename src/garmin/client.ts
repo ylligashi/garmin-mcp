@@ -83,24 +83,39 @@ export class HttpClient {
     return Math.round(this.random() * ceiling);
   }
 
+  /** GET a JSON document. */
   async getJson(
     path: string,
     query?: Record<string, string | number | undefined>,
     init: { signal?: AbortSignal } = {},
   ): Promise<unknown> {
-    const url = this.resolve(path, query);
+    return this.send('GET', this.resolve(path, query), 'application/json', (r) => r.json(), init.signal);
+  }
+
+  /** POST without a body and return the response as trimmed text. */
+  async postText(path: string, init: { signal?: AbortSignal } = {}): Promise<string> {
+    return this.send('POST', this.resolve(path), 'text/plain, */*', async (r) => (await r.text()).trim(), init.signal);
+  }
+
+  private async send<T>(
+    method: 'GET' | 'POST',
+    url: URL,
+    accept: string,
+    read: (response: Response) => Promise<T>,
+    callerSignal: AbortSignal | undefined,
+  ): Promise<T> {
     let refreshed = false;
     for (let attempt = 0; ; attempt++) {
-      const headers: Record<string, string> = { accept: 'application/json' };
+      const headers: Record<string, string> = { accept };
       if (this.options.getAuthorization) headers.authorization = await this.options.getAuthorization();
 
       const timeout = AbortSignal.timeout(this.opts.timeoutMs);
-      const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+      const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout;
       let response: Response;
       try {
-        response = await this.fetchImpl(url, { method: 'GET', headers, signal, redirect: 'error' });
+        response = await this.fetchImpl(url, { method, headers, signal, redirect: 'error' });
       } catch (error) {
-        if (init.signal?.aborted) throw new AppError('UPSTREAM_UNAVAILABLE', 'Request was cancelled.');
+        if (callerSignal?.aborted) throw new AppError('UPSTREAM_UNAVAILABLE', 'Request was cancelled.');
         const isTimeout = timeout.aborted;
         const code = isTimeout ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNAVAILABLE';
         if (attempt < this.opts.maxRetries) {
@@ -115,7 +130,7 @@ export class HttpClient {
 
       if (response.ok) {
         try {
-          return await response.json();
+          return await read(response);
         } catch (error) {
           throw new AppError('UPSTREAM_INVALID_RESPONSE', 'Upstream returned a malformed response.', { cause: error });
         }

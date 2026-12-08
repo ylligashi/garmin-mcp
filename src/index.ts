@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { serve } from '@hono/node-server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
-import { createHealthService } from './app.js';
+import { createHealthService, createProvider } from './app.js';
 import { createAuthGate } from './auth/middleware.js';
 import { JwtAccessTokenVerifier } from './auth/verifier.js';
 import { ConfigError, loadConfig } from './config.js';
@@ -22,7 +22,7 @@ async function main(): Promise<void> {
   }
 
   const logger = createLogger(config.logLevel);
-  const service = createHealthService(config);
+  const service = createHealthService(config, createProvider(config, logger));
   const createServer = () => createMcpServer({ name: config.serverName, service, logger });
 
   if (config.transport === 'stdio' || !config.http) {
