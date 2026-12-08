@@ -1,6 +1,8 @@
 # Garmin Personal API: verified facts
 
-Accessed **2026-12-08**. These facts come only from public Garmin pages, including the OpenAPI document ("Garmin Connect Personal API", version 1.0.0) behind the swagger page. No live call has been made yet, because that needs the owner's own key and their approval. Treat everything under "Open questions" as unverified.
+Accessed **2026-12-08**. These facts come only from public Garmin pages, including the OpenAPI document ("Garmin Connect Personal API", version 1.0.0) behind the swagger page. Treat everything under "Open questions" as unverified.
+
+**Live check, 2026-12-08:** the owner ran the key exchange and `get_daily_summary` against their own account. The token endpoint returned a usable token, and the v2 daily summary returned every mapped field except sleep, which is expected. No response data is stored in this repository.
 
 ## Sources
 
