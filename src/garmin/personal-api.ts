@@ -197,6 +197,10 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
 }
 
 /** Bare JSON arrays; an empty body (null) means no data. Anything else is an unexpected shape. */
+function isPlainObject(body: unknown): body is Record<string, unknown> {
+  return typeof body === 'object' && body !== null && !Array.isArray(body);
+}
+
 function arrayItems(body: unknown): unknown[] | undefined {
   if (body === null) return [];
   return Array.isArray(body) ? body : undefined;
@@ -460,7 +464,9 @@ export class PersonalApiProvider implements GarminProvider {
 
   async getFitnessAge(date: string, options: { signal?: AbortSignal } = {}): Promise<FitnessAge | null> {
     const body = await this.api.getJson(`${FITNESS_AGE_PATH}/${segment(date)}`, undefined, options);
-    const items = arrayItems(body);
+    // The OpenAPI document says this is an array, but the same path on Garmin Connect returns a single
+    // object, so accept both.
+    const items = isPlainObject(body) ? [body] : arrayItems(body);
     if (items === undefined) {
       throw new AppError('UPSTREAM_INVALID_RESPONSE', 'Garmin returned an unexpected fitness age format.');
     }

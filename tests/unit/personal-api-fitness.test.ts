@@ -59,8 +59,16 @@ describe('Personal API fitness age', () => {
     expect(invalid).toMatchObject({ fitnessAge: null, invalidReason: 'USER_EMPTY_AGE', components: [] });
   });
 
-  it('rejects a body that is not an array', async () => {
-    await expect(provider(() => json({ oops: true })).p.getFitnessAge('2026-12-01')).rejects.toMatchObject({
+  it('accepts a single object, as Garmin Connect returns for this path', async () => {
+    const entries = fixture('fitness-age') as object[];
+    const latest = await provider(() => json(fixture('fitness-age'))).p.getFitnessAge('2026-12-01');
+    const single = entries.find((e) => (e as { fitnessAge?: number }).fitnessAge === latest!.fitnessAge);
+    const fa = await provider(() => json(single)).p.getFitnessAge('2026-12-01');
+    expect(fa).toEqual(latest);
+  });
+
+  it('rejects a body that is neither an object nor an array', async () => {
+    await expect(provider(() => json('oops')).p.getFitnessAge('2026-12-01')).rejects.toMatchObject({
       code: 'UPSTREAM_INVALID_RESPONSE',
     });
   });
