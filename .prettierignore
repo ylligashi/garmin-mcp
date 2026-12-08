@@ -1,0 +1,4 @@
+pnpm-lock.yaml
+dist/
+coverage/
+GARMIN_MCP_SPEC.md

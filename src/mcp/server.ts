@@ -1,0 +1,27 @@
+import { McpServer } from '@modelcontextprotocol/server';
+import type { HealthService } from '../services/health.js';
+import type { Logger } from '../utils/logging.js';
+import { registerTools } from './tools.js';
+
+export const SERVER_VERSION = '0.1.0';
+
+export interface ServerDeps {
+  name: string;
+  service: HealthService;
+  logger: Logger;
+}
+
+const INSTRUCTIONS = [
+  "Read-only access to one person's Garmin health and fitness data.",
+  'Dates are local calendar dates (YYYY-MM-DD) in the time zone reported in each response.',
+  'Missing values are null; never treat them as zero. Report `missingMetrics`, `partial` and `warnings` to the user.',
+  'If `synthetic` is true the data is generated test data and must not be presented as real.',
+  'Statistics under `statistics` are calculated by this server, not by Garmin. Do not give medical diagnoses.',
+].join(' ');
+
+/** Builds a new MCP server instance. Cheap enough to create per request. */
+export function createMcpServer({ name, service, logger }: ServerDeps): McpServer {
+  const server = new McpServer({ name, version: SERVER_VERSION }, { instructions: INSTRUCTIONS });
+  registerTools(server, { service, logger });
+  return server;
+}

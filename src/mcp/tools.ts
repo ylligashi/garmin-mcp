@@ -1,0 +1,271 @@
+import type { CallToolResult, McpServer, ToolCallback } from '@modelcontextprotocol/server';
+import { z } from 'zod';
+import {
+  activityDetailsSchema,
+  activitySchema,
+  bodyBatterySchema,
+  dailySummarySchema,
+  heartRateDaySchema,
+  hrvNightSchema,
+  sleepSchema,
+  stepsDaySchema,
+  stressDaySchema,
+  weightMeasurementSchema,
+  type Metric,
+} from '../garmin/types.js';
+import { envelopeSchema } from '../services/envelope.js';
+import { ACTIVITY_LIMIT_MAX, type HealthService } from '../services/health.js';
+import { toAppError } from '../utils/errors.js';
+import type { Logger } from '../utils/logging.js';
+
+const date = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
+  .describe('Local date YYYY-MM-DD in the server time zone');
+
+const statisticSchema = z.object({
+  unit: z.string(),
+  count: z.number(),
+  missing: z.number(),
+  mean: z.number().nullable(),
+  min: z.number().nullable(),
+  max: z.number().nullable(),
+});
+
+const derivedStatisticsSchema = z.object({
+  derived: z.literal(true).describe('Calculated by this server, not provided by Garmin'),
+  method: z.string(),
+  values: z.record(z.string(), statisticSchema),
+});
+
+const daysOf = <T extends z.ZodType>(day: T) => z.object({ days: z.array(day), statistics: derivedStatisticsSchema });
+
+const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+
+const DISCLAIMER =
+  'Informational only; not medical advice. Missing values are null, never zero. Check `synthetic` and `warnings` in every response.';
+
+function ok(value: object): CallToolResult {
+  return {
+    content: [{ type: 'text', text: JSON.stringify(value) }],
+    structuredContent: { ...value },
+  };
+}
+
+/** Converts any thrown error into a safe, structured tool error result. */
+export function errorResult(error: unknown, logger: Logger, tool: string): CallToolResult {
+  const appError = toAppError(error);
+  if (appError.code === 'INTERNAL') {
+    logger.error('tool failed', {
+      tool,
+      code: appError.code,
+      error: appError.cause instanceof Error ? appError.cause.name : 'unknown',
+    });
+  } else {
+    logger.info('tool returned error', { tool, code: appError.code });
+  }
+  return { isError: true, content: [{ type: 'text', text: JSON.stringify({ error: appError.toJSON() }) }] };
+}
+
+interface ToolDeps {
+  service: HealthService;
+  logger: Logger;
+}
+
+/** Registers read-only tools, limited to metrics the provider supports. */
+export function registerTools(server: McpServer, { service, logger }: ToolDeps): string[] {
+  const registered: string[] = [];
+
+  const add = <I extends z.ZodObject>(
+    metric: Metric,
+    name: string,
+    config: { title: string; description: string; inputSchema: I; outputSchema: z.ZodType },
+    run: (input: z.infer<I>) => Promise<object>,
+  ): void => {
+    if (!service.supports(metric)) return;
+    server.registerTool(
+      name,
+      {
+        ...config,
+        description: `${config.description} ${DISCLAIMER}`,
+        annotations: { title: config.title, ...READ_ONLY },
+      },
+      // Output typing is enforced by outputSchema validation in the SDK at runtime.
+      (async (input: z.infer<I>) => {
+        try {
+          return ok(await run(input));
+        } catch (error) {
+          return errorResult(error, logger, name);
+        }
+      }) as unknown as ToolCallback<I>,
+    );
+    registered.push(name);
+  };
+
+  add(
+    'dailySummary',
+    'get_daily_summary',
+    {
+      title: 'Daily summary',
+      description:
+        'Daily totals for one local date: steps, distance (m), calories (kcal), resting/min/max heart rate (bpm), average stress (0-100), Body Battery high/low, sleep duration (s) and intensity minutes. Defaults to today.',
+      inputSchema: z.object({ date: date.optional() }),
+      outputSchema: envelopeSchema(dailySummarySchema.nullable()),
+    },
+    (i) => service.getDailySummary(i.date),
+  );
+
+  add(
+    'sleep',
+    'get_sleep',
+    {
+      title: 'Sleep',
+      description:
+        'Sleep for the night that ENDED on the given local date (the wake-up date). Defaults to last night (today). Returns start/end timestamps, duration and stage durations in seconds, and sleep score.',
+      inputSchema: z.object({ date: date.optional().describe('Wake-up date YYYY-MM-DD') }),
+      outputSchema: envelopeSchema(sleepSchema.nullable()),
+    },
+    (i) => service.getSleep(i.date),
+  );
+
+  add(
+    'bodyBattery',
+    'get_body_battery',
+    {
+      title: 'Body Battery',
+      description:
+        'Body Battery energy for one local date: charged, drained, highest and lowest (0-100). Optional 15-minute samples. Defaults to today.',
+      inputSchema: z.object({
+        date: date.optional(),
+        includeSamples: z.boolean().optional().describe('Include intraday readings'),
+      }),
+      outputSchema: envelopeSchema(bodyBatterySchema.nullable()),
+    },
+    (i) => service.getBodyBattery(i.date, i.includeSamples ?? false),
+  );
+
+  const rangeInput = z.object({
+    startDate: date.optional().describe('Inclusive start date; defaults to endDate'),
+    endDate: date.optional().describe('Inclusive end date; defaults to today'),
+  });
+  const sampledRangeInput = rangeInput.extend({
+    includeSamples: z.boolean().optional().describe('Include intraday samples (single-day ranges only)'),
+  });
+
+  add(
+    'heartRate',
+    'get_heart_rate',
+    {
+      title: 'Heart rate',
+      description:
+        'Per-day resting, average, min and max heart rate (bpm) for an inclusive local date range, with derived statistics. Optional intraday samples for single-day ranges.',
+      inputSchema: sampledRangeInput,
+      outputSchema: envelopeSchema(daysOf(heartRateDaySchema)),
+    },
+    (i) => service.getHeartRate(i.startDate, i.endDate, i.includeSamples ?? false),
+  );
+
+  add(
+    'hrv',
+    'get_hrv',
+    {
+      title: 'Heart rate variability',
+      description:
+        'Overnight HRV per wake-up date (ms): last-night average, weekly average and baseline range when Garmin provides them.',
+      inputSchema: rangeInput,
+      outputSchema: envelopeSchema(daysOf(hrvNightSchema)),
+    },
+    (i) => service.getHrv(i.startDate, i.endDate),
+  );
+
+  add(
+    'stress',
+    'get_stress',
+    {
+      title: 'Stress',
+      description:
+        'Per-day average and max stress level (Garmin 0-100 scale) for an inclusive local date range. Optional intraday samples for single-day ranges.',
+      inputSchema: sampledRangeInput,
+      outputSchema: envelopeSchema(daysOf(stressDaySchema)),
+    },
+    (i) => service.getStress(i.startDate, i.endDate, i.includeSamples ?? false),
+  );
+
+  add(
+    'steps',
+    'get_steps',
+    {
+      title: 'Steps',
+      description: 'Daily steps, distance (m) and step goal for an inclusive local date range, with totals.',
+      inputSchema: rangeInput,
+      outputSchema: envelopeSchema(daysOf(stepsDaySchema).extend({ totalSteps: z.number().nullable() })),
+    },
+    (i) => service.getSteps(i.startDate, i.endDate),
+  );
+
+  add(
+    'weight',
+    'get_weight',
+    {
+      title: 'Weight',
+      description: 'Weight measurements (kg) with measurement dates, BMI and body fat when available.',
+      inputSchema: rangeInput,
+      outputSchema: envelopeSchema(
+        z.object({ measurements: z.array(weightMeasurementSchema), statistics: derivedStatisticsSchema }),
+      ),
+    },
+    (i) => service.getWeight(i.startDate, i.endDate),
+  );
+
+  add(
+    'activities',
+    'get_activities',
+    {
+      title: 'Activities',
+      description:
+        'Recorded activities in an inclusive local date range, newest first: normalized type, start time, duration (s), distance (m), calories and heart rate. Paginated: pass nextCursor to continue.',
+      inputSchema: z.object({
+        startDate: date,
+        endDate: date,
+        activityType: z.string().max(64).optional().describe('Filter, e.g. running, strength_training, cycling'),
+        cursor: z.string().max(512).optional().describe('nextCursor from a previous call with the same filters'),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(ACTIVITY_LIMIT_MAX)
+          .optional()
+          .describe(`Page size, max ${ACTIVITY_LIMIT_MAX}`),
+      }),
+      outputSchema: envelopeSchema(
+        z.object({
+          activities: z.array(activitySchema),
+          pagination: z.object({
+            offset: z.number(),
+            limit: z.number(),
+            returned: z.number(),
+            total: z.number().nullable(),
+            hasMore: z.boolean(),
+            nextCursor: z.string().nullable(),
+          }),
+        }),
+      ),
+    },
+    (i) => service.getActivities(i),
+  );
+
+  add(
+    'activityDetails',
+    'get_activity_details',
+    {
+      title: 'Activity details',
+      description:
+        'Detailed metrics for one activity of the configured account by id (from get_activities). GPS tracks are not included.',
+      inputSchema: z.object({ activityId: z.string().min(1).max(64) }),
+      outputSchema: envelopeSchema(activityDetailsSchema),
+    },
+    (i) => service.getActivityDetails(i.activityId),
+  );
+
+  return registered;
+}

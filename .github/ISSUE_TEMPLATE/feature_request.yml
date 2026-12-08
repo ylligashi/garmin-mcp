@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest an improvement.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not post secrets or health data.** This project only exposes metrics that the official
+        Garmin Personal API documents; requests for undocumented endpoints cannot be accepted.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+  - type: input
+    id: reference
+    attributes:
+      label: Official documentation reference
+      description: Link to the Garmin Personal API docs for any new metric.

@@ -1,0 +1,17 @@
+services:
+  garmin-mcp:
+    build: .
+    image: garmin-mcp:local
+    # Keep .env readable only by you: chmod 600 .env
+    env_file: .env
+    environment:
+      MCP_TRANSPORT: streamable-http
+      HOST: 0.0.0.0
+    ports:
+      - '127.0.0.1:8080:8080'
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
