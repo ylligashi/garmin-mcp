@@ -11,6 +11,13 @@ COPY src ./src
 RUN pnpm build && pnpm prune --prod
 
 FROM ${NODE_IMAGE} AS runtime
+# Apply Debian security updates, and remove the package managers bundled with the base image. The server
+# only needs node at runtime, and npm's own dependencies carry known vulnerabilities.
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/* \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-v* \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 ENV NODE_ENV=production \
     MCP_TRANSPORT=streamable-http \
     HOST=0.0.0.0 \
