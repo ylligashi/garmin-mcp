@@ -4,7 +4,9 @@ A self-hosted, **read-only** [Model Context Protocol](https://modelcontextprotoc
 
 > **Unofficial project.** This project is independent and is not affiliated with, endorsed by, or supported by Garmin. "Garmin" and "Garmin Connect" are trademarks of their owners. Nothing it returns is medical advice.
 
-> **Status: pre-release (v0.1).** The MCP server, both transports, OAuth protection and all tools work against a **synthetic data provider**. The Garmin Personal API adapter currently serves `get_daily_summary`, verified against the live API. See [docs/garmin-api.md](docs/garmin-api.md).
+> **Status: pre-release (v0.1).** The MCP server, both transports and OAuth protection are complete. The Garmin Personal API adapter implements all ten tools; `get_daily_summary` has been verified against the live API and the others are awaiting a live check. See [docs/garmin-api.md](docs/garmin-api.md).
+
+**New here? Follow the [setup guide](docs/setup.md)** to go from zero to your own data in an MCP client.
 
 ## Features
 
@@ -15,20 +17,20 @@ A self-hosted, **read-only** [Model Context Protocol](https://modelcontextprotoc
   - **Streamable HTTP** for remote clients, protected by OAuth 2.1 bearer tokens, with RFC 9728 metadata, audience, issuer and subject checks, Origin and Host validation, rate limits, and body limits.
 - No database, no disk cache and no telemetry. A small in-memory TTL/LRU cache is cleared on restart.
 
-| Tool                   | Mock provider | Garmin Personal API |
-| ---------------------- | ------------- | ------------------- |
-| `get_daily_summary`    | ✅            | ✅ (2026-12-08)     |
-| `get_sleep`            | ✅            | planned             |
-| `get_body_battery`     | ✅            | planned             |
-| `get_heart_rate`       | ✅            | planned             |
-| `get_hrv`              | ✅            | planned             |
-| `get_stress`           | ✅            | planned             |
-| `get_steps`            | ✅            | planned             |
-| `get_weight`           | ✅            | planned             |
-| `get_activities`       | ✅            | planned             |
-| `get_activity_details` | ✅            | planned             |
+| Tool                   | Mock provider | Garmin Personal API      |
+| ---------------------- | ------------- | ------------------------ |
+| `get_daily_summary`    | ✅            | ✅ verified (2026-12-08) |
+| `get_sleep`            | ✅            | built, not yet verified  |
+| `get_body_battery`     | ✅            | built, not yet verified  |
+| `get_heart_rate`       | ✅            | built, not yet verified  |
+| `get_hrv`              | ✅            | built, not yet verified  |
+| `get_stress`           | ✅            | built, not yet verified  |
+| `get_steps`            | ✅            | built, not yet verified  |
+| `get_weight`           | ✅            | built, not yet verified  |
+| `get_activities`       | ✅            | built, not yet verified  |
+| `get_activity_details` | ✅            | built, not yet verified  |
 
-The matrix will only be updated after each tool has been verified against the live API.
+"Built" means mapped from the official OpenAPI document and tested against synthetic fixtures. A tool is marked verified only after it has been checked against the live API.
 
 ## Quick start (local, synthetic data)
 
@@ -71,11 +73,11 @@ npx @modelcontextprotocol/inspector --cli node --env-file="$PWD/.env" dist/index
 
 The result should show `"source": "garmin"` and `"synthetic": false`.
 
-The server exchanges the key for a 24-hour access token, renews it automatically, and never logs either. Tools that the adapter does not support yet are not listed.
+The server exchanges the key for a 24-hour access token, renews it automatically, and never logs either.
 
 ## Remote use
 
-Remote mode **will not start** without HTTPS, an OAuth issuer and an allowed subject. Setup takes three steps:
+Remote mode **will not start** without HTTPS, an OAuth issuer and an allowed subject. The [setup guide](docs/setup.md) walks through all of it. In short:
 
 1. Configure an OAuth authorization server. See [docs/authentication.md](docs/authentication.md).
 2. Deploy. See [Fly.io](docs/deployment/fly-io.md) or [Docker](docs/deployment/docker.md).
@@ -89,6 +91,7 @@ Remote mode **will not start** without HTTPS, an OAuth issuer and an allowed sub
 
 ## Documentation
 
+- [Setup guide](docs/setup.md)
 - [Architecture](docs/architecture.md)
 - [Tools](docs/tools.md)
 - [Authentication](docs/authentication.md)

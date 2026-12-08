@@ -1,0 +1,5 @@
+[
+  { "calendarDate": "2026-11-29", "totalSteps": 9100, "totalDistance": 6900, "stepGoal": 8000 },
+  { "calendarDate": "2026-11-30", "totalSteps": 0, "totalDistance": 0, "stepGoal": 8000 },
+  { "calendarDate": "2026-12-01", "totalSteps": 4321, "totalDistance": 3300, "stepGoal": 8000 }
+]

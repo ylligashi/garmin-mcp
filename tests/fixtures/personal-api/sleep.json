@@ -1,0 +1,42 @@
+[
+  {
+    "id": 1,
+    "userProfilePK": 1,
+    "calendarDate": "2026-11-30",
+    "sleepTimeSeconds": 27000,
+    "napTimeSeconds": 0,
+    "sleepStartTimestampGMT": 1795991400000,
+    "sleepEndTimestampGMT": 1796020200000,
+    "sleepStartTimestampLocal": 1795995000000,
+    "sleepEndTimestampLocal": 1796023800000,
+    "deepSleepSeconds": 5400,
+    "lightSleepSeconds": 14400,
+    "remSleepSeconds": 7200,
+    "awakeSleepSeconds": 1800,
+    "unmeasurableSleepSeconds": 0,
+    "awakeCount": 2,
+    "avgSleepStress": 18.0,
+    "sleepScores": {
+      "overall": { "value": 81, "qualifierKey": "GOOD" },
+      "remPercentage": { "value": 27, "qualifierKey": "EXCELLENT" }
+    }
+  },
+  {
+    "id": 2,
+    "calendarDate": "2026-12-01",
+    "sleepTimeSeconds": 21600,
+    "sleepStartTimestampGMT": "2026-11-30T23:30:00.0",
+    "sleepEndTimestampGMT": "2026-12-01T06:00:00.0",
+    "deepSleepSeconds": 3600,
+    "lightSleepSeconds": 12600,
+    "remSleepSeconds": 5400,
+    "awakeSleepSeconds": 1800
+  },
+  {
+    "id": 3,
+    "calendarDate": "2026-11-29",
+    "sleepTimeSeconds": 0,
+    "deepSleepSeconds": null,
+    "lightSleepSeconds": null
+  }
+]

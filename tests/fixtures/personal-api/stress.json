@@ -1,0 +1,13 @@
+[
+  {
+    "calendarDate": "2026-11-30",
+    "values": {
+      "overallStressLevel": 31,
+      "highStressDuration": 1800,
+      "mediumStressDuration": 5400,
+      "lowStressDuration": 14400,
+      "restStressDuration": 28800
+    }
+  },
+  { "calendarDate": "2026-12-01", "values": { "overallStressLevel": -1 } }
+]

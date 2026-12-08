@@ -1,10 +1,34 @@
 import { decodeJwt } from 'jose';
 import { z } from 'zod';
-import { addDays, daysInRange, type DateRange } from '../utils/dates.js';
+import { addDays, daysInRange, eachDate, type DateRange } from '../utils/dates.js';
 import { AppError } from '../utils/errors.js';
 import { silentLogger, type Logger } from '../utils/logging.js';
 import { HttpClient, RefreshingToken, type AccessToken, type HttpClientOptions } from './client.js';
-import type { ActivityPage, DayQuery, GarminProvider } from './provider.js';
+import {
+  gauge,
+  hasValues,
+  mapActivity,
+  mapActivityDetails,
+  mapBodyBattery,
+  mapHeartRate,
+  mapHrv,
+  mapSleep,
+  mapSteps,
+  mapStress,
+  mapWeight,
+  upstreamActivity,
+  upstreamActivityDetails,
+  upstreamBodyBattery,
+  upstreamHeartRate,
+  upstreamHrvDocument,
+  upstreamHrvSummary,
+  upstreamSleep,
+  upstreamSteps,
+  upstreamStress,
+  upstreamWeight,
+  value,
+} from './personal-api-mapping.js';
+import type { ActivityPage, ActivityQuery, DayQuery, GarminProvider } from './provider.js';
 import type {
   ActivityDetails,
   BodyBattery,
@@ -28,15 +52,34 @@ export type PersonalApiRegion = keyof typeof PERSONAL_API_BASE_URLS;
 /** Exchanges the personal API key for a short-lived bearer token (documented on the Personal API page). */
 export const TOKEN_PATH = '/personalapitoken-service/personal-api/personal-api-key/token';
 export const DAILY_SUMMARIES_PATH = '/usersummary-service/v2/dailysummaries';
+export const SLEEP_PATH = '/sleep-service/sleep/dailySleepSummariesByDate';
+export const BODY_BATTERY_PATH = '/wellness-service/wellness/bodyBattery/reports/daily';
+export const HEART_RATE_PATH = '/wellness-service/wellness/dailyHeartRate';
+export const HRV_PATH = '/hrv-service/hrv/daily';
+export const STRESS_PATH = '/usersummary-service/stats/stress/daily';
+export const STEPS_PATH = '/usersummary-service/stats/steps/daily';
+export const WEIGHT_PATH = '/weight-service/weight/all';
+export const ACTIVITIES_PATH = '/activitylist-service/activities/search/activities';
+export const ACTIVITY_PATH = '/activity-service/activity';
 
-/** Upstream limit for one daily summaries request ("up to a maximum of 1 year"). */
+// Per-request range limits stated in the OpenAPI document.
 const DAILY_SUMMARIES_MAX_DAYS = 365;
+const SLEEP_MAX_DAYS = 31;
+const BODY_BATTERY_MAX_DAYS = 31;
+const STRESS_MAX_DAYS = 28;
+const STEPS_MAX_DAYS = 28;
+const WEIGHT_MAX_DAYS = 364;
+/** Not stated for HRV; kept small to be safe. */
+const HRV_MAX_DAYS = 28;
+/** Heart rate is one request per day; limit parallel requests. */
+const HEART_RATE_CONCURRENCY = 4;
 /** Tokens last about 24 hours; renew well before expiry. */
 const TOKEN_RENEW_SKEW_MS = 60 * 60_000;
 /** Used only if a token carries no readable `exp` claim. */
 const FALLBACK_TOKEN_LIFETIME_MS = 12 * 60 * 60_000;
 
 // Tolerant upstream schemas: every field optional and nullable, unknown fields ignored.
+// The other metrics live in personal-api-mapping.ts.
 const int = z.number().nullish();
 const movementValue = z.object({ value: int, distanceInMeters: int }).partial().nullish();
 const upstreamDailySummary = z.object({
@@ -50,15 +93,6 @@ const upstreamDailySummary = z.object({
 });
 const upstreamDailySummaries = z.object({ data: z.array(z.unknown()).nullish() });
 type UpstreamDailySummary = z.infer<typeof upstreamDailySummary>;
-
-/** Garmin uses negative sentinels (e.g. -1, -2) for "not enough data" on gauge-style values. */
-function gauge(value: number | null | undefined): number | null {
-  return value === null || value === undefined || value < 0 ? null : value;
-}
-
-function value(v: number | null | undefined): number | null {
-  return v ?? null;
-}
 
 /** Maps one upstream UserDailySummaryV2DTO to the domain model. Exported for tests. */
 export function mapDailySummary(raw: UpstreamDailySummary): DailySummary {
@@ -84,10 +118,6 @@ export function mapDailySummary(raw: UpstreamDailySummary): DailySummary {
         ? null
         : (moderate ?? 0) + (vigorous ?? 0),
   };
-}
-
-function hasAnyValue(summary: DailySummary): boolean {
-  return Object.entries(summary).some(([k, v]) => k !== 'date' && v !== null);
 }
 
 /** Splits a range into consecutive chunks of at most `maxDays` days. */
@@ -141,17 +171,59 @@ export interface PersonalApiProviderOptions {
   now?: () => number;
 }
 
+/** Runs `fn` over `items` with at most `limit` in flight, preserving order. */
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i] as T);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
+/** Bare JSON arrays; an empty body (null) means no data. Anything else is an unexpected shape. */
+function arrayItems(body: unknown): unknown[] | undefined {
+  if (body === null) return [];
+  return Array.isArray(body) ? body : undefined;
+}
+
+interface RangeSpec<S extends z.ZodType, D extends { date: string }> {
+  /** Human-readable name used in errors and logs. */
+  label: string;
+  maxDays: number;
+  request: (chunk: DateRange) => { path: string; query?: Record<string, string> };
+  items: (body: unknown) => unknown[] | undefined;
+  schema: S;
+  map: (raw: z.infer<S>) => D | null;
+}
+
+const segment = (s: string): string => encodeURIComponent(s);
+
 /**
  * Garmin Connect Personal API adapter (pull-only, one account).
  *
- * Only endpoints confirmed in the official OpenAPI document are used. Metrics
- * not yet mapped are absent from `capabilities`, so their tools are not
- * registered.
+ * Only endpoints confirmed in the official OpenAPI document are used. See
+ * docs/garmin-api.md for the endpoint and field mapping of each metric.
  */
 export class PersonalApiProvider implements GarminProvider {
   readonly id = 'garmin';
   readonly synthetic = false;
-  readonly capabilities: ReadonlySet<Metric> = new Set<Metric>(['dailySummary']);
+  readonly capabilities: ReadonlySet<Metric> = new Set<Metric>([
+    'dailySummary',
+    'sleep',
+    'bodyBattery',
+    'heartRate',
+    'hrv',
+    'stress',
+    'steps',
+    'weight',
+    'activities',
+    'activityDetails',
+  ]);
 
   private readonly api: HttpClient;
   private readonly token: RefreshingToken;
@@ -190,61 +262,186 @@ export class PersonalApiProvider implements GarminProvider {
     });
   }
 
-  async getDailySummaries(query: DayQuery): Promise<DailySummary[]> {
-    const out: DailySummary[] = [];
-    for (const chunk of chunkRange(query.range, DAILY_SUMMARIES_MAX_DAYS)) {
-      const body = await this.api.getJson(
-        DAILY_SUMMARIES_PATH,
-        { startDate: chunk.startDate, endDate: chunk.endDate },
-        query.signal ? { signal: query.signal } : {},
-      );
-      const doc = upstreamDailySummaries.safeParse(body);
-      if (!doc.success) {
-        throw new AppError('UPSTREAM_INVALID_RESPONSE', 'Garmin returned an unexpected daily summary format.');
+  /** Fetches a date range in upstream-sized chunks and maps every valid entry inside the range. */
+  private async collect<S extends z.ZodType, D extends { date: string }>(
+    query: DayQuery,
+    spec: RangeSpec<S, D>,
+  ): Promise<D[]> {
+    const out: D[] = [];
+    for (const chunk of chunkRange(query.range, spec.maxDays)) {
+      const req = spec.request(chunk);
+      const body = await this.api.getJson(req.path, req.query, query.signal ? { signal: query.signal } : {});
+      const items = spec.items(body);
+      if (items === undefined) {
+        throw new AppError('UPSTREAM_INVALID_RESPONSE', `Garmin returned an unexpected ${spec.label} format.`);
       }
-      for (const item of doc.data.data ?? []) {
-        const parsed = upstreamDailySummary.safeParse(item);
+      for (const item of items) {
+        const parsed = spec.schema.safeParse(item);
         if (!parsed.success) {
-          this.logger.warn('skipping malformed daily summary entry');
+          this.logger.warn(`skipping malformed ${spec.label} entry`);
           continue;
         }
-        const summary = mapDailySummary(parsed.data);
-        if (summary.date < chunk.startDate || summary.date > chunk.endDate) continue;
-        if (hasAnyValue(summary)) out.push(summary);
+        const mapped = spec.map(parsed.data);
+        if (!mapped || mapped.date < chunk.startDate || mapped.date > chunk.endDate) continue;
+        if (hasValues(mapped)) out.push(mapped);
       }
     }
     return out.sort((a, b) => a.date.localeCompare(b.date));
   }
 
-  private unsupported(metric: Metric): Promise<never> {
-    return Promise.reject(new AppError('NOT_SUPPORTED', `The Garmin provider does not support ${metric} yet.`));
+  getDailySummaries(query: DayQuery): Promise<DailySummary[]> {
+    return this.collect(query, {
+      label: 'daily summary',
+      maxDays: DAILY_SUMMARIES_MAX_DAYS,
+      request: (c) => ({ path: DAILY_SUMMARIES_PATH, query: { startDate: c.startDate, endDate: c.endDate } }),
+      items: (body) => {
+        const doc = upstreamDailySummaries.safeParse(body);
+        return doc.success ? (doc.data.data ?? []) : undefined;
+      },
+      schema: upstreamDailySummary,
+      map: mapDailySummary,
+    });
   }
 
-  getSleep(): Promise<Sleep[]> {
-    return this.unsupported('sleep');
+  getSleep(query: DayQuery): Promise<Sleep[]> {
+    return this.collect(query, {
+      label: 'sleep',
+      maxDays: SLEEP_MAX_DAYS,
+      request: (c) => ({ path: SLEEP_PATH, query: { startDate: c.startDate, endDate: c.endDate } }),
+      items: arrayItems,
+      schema: upstreamSleep,
+      map: mapSleep,
+    });
   }
-  getBodyBattery(): Promise<BodyBattery[]> {
-    return this.unsupported('bodyBattery');
+
+  getBodyBattery(query: DayQuery): Promise<BodyBattery[]> {
+    const includeSamples = query.includeSamples === true && daysInRange(query.range) === 1;
+    return this.collect(query, {
+      label: 'Body Battery',
+      maxDays: BODY_BATTERY_MAX_DAYS,
+      request: (c) => ({ path: BODY_BATTERY_PATH, query: { startDate: c.startDate, endDate: c.endDate } }),
+      items: arrayItems,
+      schema: upstreamBodyBattery,
+      map: (raw) => mapBodyBattery(raw, includeSamples),
+    });
   }
-  getHeartRate(): Promise<HeartRateDay[]> {
-    return this.unsupported('heartRate');
+
+  async getHeartRate(query: DayQuery): Promise<HeartRateDay[]> {
+    const includeSamples = query.includeSamples === true && daysInRange(query.range) === 1;
+    const init = query.signal ? { signal: query.signal } : {};
+    const days = await mapLimit(eachDate(query.range), HEART_RATE_CONCURRENCY, async (date) => {
+      const body = await this.api.getJson(HEART_RATE_PATH, { date }, init);
+      if (body === null) return null;
+      const parsed = upstreamHeartRate.safeParse(body);
+      if (!parsed.success) {
+        throw new AppError('UPSTREAM_INVALID_RESPONSE', 'Garmin returned an unexpected heart rate format.');
+      }
+      const day = mapHeartRate(date, parsed.data, includeSamples);
+      return hasValues(day) ? day : null;
+    });
+    return days.filter((d): d is HeartRateDay => d !== null);
   }
-  getHrv(): Promise<HrvNight[]> {
-    return this.unsupported('hrv');
+
+  getHrv(query: DayQuery): Promise<HrvNight[]> {
+    return this.collect(query, {
+      label: 'HRV',
+      maxDays: HRV_MAX_DAYS,
+      request: (c) => ({ path: `${HRV_PATH}/${segment(c.startDate)}/${segment(c.endDate)}` }),
+      items: (body) => {
+        const doc = upstreamHrvDocument.safeParse(body);
+        return doc.success ? (doc.data?.hrvSummaries ?? []) : undefined;
+      },
+      schema: upstreamHrvSummary,
+      map: mapHrv,
+    });
   }
-  getStress(): Promise<StressDay[]> {
-    return this.unsupported('stress');
+
+  getStress(query: DayQuery): Promise<StressDay[]> {
+    return this.collect(query, {
+      label: 'stress',
+      maxDays: STRESS_MAX_DAYS,
+      request: (c) => ({ path: `${STRESS_PATH}/${segment(c.startDate)}/${segment(c.endDate)}` }),
+      items: arrayItems,
+      schema: upstreamStress,
+      map: mapStress,
+    });
   }
-  getSteps(): Promise<StepsDay[]> {
-    return this.unsupported('steps');
+
+  getSteps(query: DayQuery): Promise<StepsDay[]> {
+    return this.collect(query, {
+      label: 'steps',
+      maxDays: STEPS_MAX_DAYS,
+      request: (c) => ({ path: `${STEPS_PATH}/${segment(c.startDate)}/${segment(c.endDate)}` }),
+      items: arrayItems,
+      schema: upstreamSteps,
+      map: mapSteps,
+    });
   }
-  getWeight(): Promise<WeightMeasurement[]> {
-    return this.unsupported('weight');
+
+  async getWeight(query: DayQuery): Promise<WeightMeasurement[]> {
+    const measurements = await this.collect(query, {
+      label: 'weight',
+      maxDays: WEIGHT_MAX_DAYS,
+      request: (c) => ({ path: `${WEIGHT_PATH}/${segment(c.startDate)}/${segment(c.endDate)}` }),
+      items: arrayItems,
+      schema: upstreamWeight,
+      map: mapWeight,
+    });
+    return measurements.sort(
+      (a, b) => a.date.localeCompare(b.date) || (a.timestamp ?? '').localeCompare(b.timestamp ?? ''),
+    );
   }
-  listActivities(): Promise<ActivityPage> {
-    return this.unsupported('activities');
+
+  async listActivities(query: ActivityQuery): Promise<ActivityPage> {
+    // Ask for one extra item to learn whether another page exists; the API returns no total.
+    const body = await this.api.getJson(
+      ACTIVITIES_PATH,
+      {
+        start: query.offset,
+        limit: query.limit + 1,
+        startDate: query.range.startDate,
+        endDate: query.range.endDate,
+        activityType: query.activityType,
+      },
+      query.signal ? { signal: query.signal } : {},
+    );
+    const items = arrayItems(body);
+    if (items === undefined) {
+      throw new AppError('UPSTREAM_INVALID_RESPONSE', 'Garmin returned an unexpected activity list format.');
+    }
+    const activities = [];
+    for (const item of items) {
+      const parsed = upstreamActivity.safeParse(item);
+      const activity = parsed.success ? mapActivity(parsed.data) : null;
+      if (activity) activities.push(activity);
+      else this.logger.warn('skipping malformed activity entry');
+    }
+    return {
+      items: activities.slice(0, query.limit),
+      total: null,
+      hasMore: items.length > query.limit,
+    };
   }
-  getActivityDetails(): Promise<ActivityDetails | null> {
-    return this.unsupported('activityDetails');
+
+  async getActivityDetails(
+    activityId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ActivityDetails | null> {
+    // Garmin activity ids are numeric; anything else cannot exist upstream.
+    if (!/^\d{1,20}$/.test(activityId)) return null;
+    let body: unknown;
+    try {
+      body = await this.api.getJson(`${ACTIVITY_PATH}/${segment(activityId)}`, undefined, options);
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_FOUND') return null;
+      throw error;
+    }
+    if (body === null) return null;
+    const parsed = upstreamActivityDetails.safeParse(body);
+    const details = parsed.success ? mapActivityDetails(parsed.data) : null;
+    if (!details) {
+      throw new AppError('UPSTREAM_INVALID_RESPONSE', 'Garmin returned an unexpected activity format.');
+    }
+    return details;
   }
 }

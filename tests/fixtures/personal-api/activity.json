@@ -1,0 +1,21 @@
+{
+  "activityId": 1000000002,
+  "activityName": "Evening Run",
+  "activityTypeDTO": { "typeId": 1, "typeKey": "running", "parentTypeId": 17 },
+  "timeZoneUnitDTO": { "unitKey": "Europe/Oslo", "timeZone": "Europe/Oslo" },
+  "summaryDTO": {
+    "startTimeLocal": "2026-12-01T17:30:00.0",
+    "startTimeGMT": "2026-12-01T16:30:00.0",
+    "distance": 8012.4,
+    "duration": 2700.5,
+    "elevationGain": 64,
+    "averageSpeed": 2.967,
+    "maxSpeed": 3.9,
+    "calories": 540,
+    "averageHR": 148,
+    "maxHR": 171,
+    "trainingEffect": 3.1,
+    "anaerobicTrainingEffect": 0.8
+  },
+  "splitSummaries": []
+}

@@ -45,18 +45,20 @@ What the adapter (`src/garmin/personal-api.ts`) does:
 
 The OpenAPI document lists 28 `GET` paths on two hosts: `personal.connectapi.garmin.com` and `personal.connectapi.garmin.cn` (`GARMIN_REGION=cn`). The token endpoint is not part of it; it is documented on the overview page. Only endpoints named here are used. The range limits are the documented maximums, and our `MAX_RANGE_DAYS` (default 90) is applied on top of them. Requests longer than an upstream limit must be split into chunks.
 
-| Tool                   | Endpoint                                                | Upstream range limit |
-| ---------------------- | ------------------------------------------------------- | -------------------- |
-| `get_daily_summary`    | `/usersummary-service/v2/dailysummaries` (implemented)  | 1 year               |
-| `get_sleep`            | `/sleep-service/sleep/dailySleepSummariesByDate`        | 31 days              |
-| `get_heart_rate`       | `/wellness-service/wellness/dailyHeartRate?date=`       | single day           |
-| `get_hrv`              | `/hrv-service/hrv/daily/{from}/{to}`                    | not stated           |
-| `get_stress`           | `/usersummary-service/stats/stress/daily/{start}/{end}` | 28 days              |
-| `get_steps`            | `/usersummary-service/stats/steps/daily/{start}/{end}`  | 28 days              |
-| `get_body_battery`     | `/wellness-service/wellness/bodyBattery/reports/daily`  | 31 days              |
-| `get_weight`           | `/weight-service/weight/all/{start}/{end}`              | 364 days             |
-| `get_activities`       | `/activitylist-service/activities/search/activities`    | paginated            |
-| `get_activity_details` | `/activity-service/activity/{id}`                       | —                    |
+| Tool                   | Endpoint                                                | Upstream range limit             |
+| ---------------------- | ------------------------------------------------------- | -------------------------------- |
+| `get_daily_summary`    | `/usersummary-service/v2/dailysummaries`                | 1 year                           |
+| `get_sleep`            | `/sleep-service/sleep/dailySleepSummariesByDate`        | 31 days                          |
+| `get_heart_rate`       | `/wellness-service/wellness/dailyHeartRate?date=`       | single day (one request per day) |
+| `get_hrv`              | `/hrv-service/hrv/daily/{from}/{to}`                    | not stated (we chunk to 28 days) |
+| `get_stress`           | `/usersummary-service/stats/stress/daily/{start}/{end}` | 28 days                          |
+| `get_steps`            | `/usersummary-service/stats/steps/daily/{start}/{end}`  | 28 days                          |
+| `get_body_battery`     | `/wellness-service/wellness/bodyBattery/reports/daily`  | 31 days                          |
+| `get_weight`           | `/weight-service/weight/all/{start}/{end}`              | 364 days                         |
+| `get_activities`       | `/activitylist-service/activities/search/activities`    | paginated (`start`, `limit`)     |
+| `get_activity_details` | `/activity-service/activity/{id}`                       | —                                |
+
+Heart rate needs one request per day, at most 4 at a time, so a 90-day heart rate query makes 90 upstream calls. Keep heart rate ranges short.
 
 ## Daily summary mapping
 
@@ -79,6 +81,54 @@ Choices to confirm in the live check:
 - Negative heart rate, stress and Body Battery values are treated as "not enough data" and become `null`.
 - Days whose mapped fields are all `null` are omitted, matching the provider contract.
 
+## Mapping of the other tools
+
+Every upstream schema is tolerant (unknown fields ignored, every field optional). Entries that fail to parse are skipped with a warning, never guessed. Field names come only from the OpenAPI document. The code is in `src/garmin/personal-api-mapping.ts`.
+
+General rules:
+
+- Timestamps are accepted as epoch milliseconds, numeric strings or ISO strings. Strings without an offset are UTC, as the API documents.
+- Negative values are "not enough data" sentinels and become `null`.
+- A zero duration, distance, heart rate or HRV value means "not recorded" and becomes `null`.
+- Days with no mapped values are omitted.
+
+| Tool                   | Our field                                 | Upstream field                                                                                         |
+| ---------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `get_sleep`            | `date`                                    | `calendarDate` (assumed to be the wake-up date)                                                        |
+|                        | `startTime`, `endTime`                    | `sleepStartTimestampGMT`, `sleepEndTimestampGMT`                                                       |
+|                        | `durationSeconds`                         | `sleepTimeSeconds` (naps excluded). Nights with 0 are dropped.                                         |
+|                        | `deep…`, `light…`, `rem…`, `awakeSeconds` | `deepSleepSeconds`, `lightSleepSeconds`, `remSleepSeconds`, `awakeSleepSeconds`                        |
+|                        | `sleepScore`                              | `sleepScores.overall.value` (key assumed; the document does not list the keys)                         |
+| `get_body_battery`     | `charged`, `drained`                      | `charged`, `drained`                                                                                   |
+|                        | `highest`, `lowest`, `samples`            | calculated from `bodyBatteryValuesArray`, using the `bodyBatteryLevel` column                          |
+| `get_heart_rate`       | `restingBpm`, `minBpm`, `maxBpm`          | `restingHeartRate`, `minHeartRate`, `maxHeartRate`                                                     |
+|                        | `averageBpm`                              | mean of `heartRateValues`, calculated by this server (the API has no daily average)                    |
+| `get_hrv`              | `lastNightAverageMs`, `weeklyAverageMs`   | `hrvSummaries[].lastNightAvg`, `weeklyAvg`                                                             |
+|                        | `baselineLowMs`, `baselineHighMs`         | `baseline.balancedLow`, `baseline.balancedUpper`                                                       |
+|                        | `status`                                  | `status`, lowercased; `NONE` and `INVALID` become `null`. HTTP 204 means no data.                      |
+| `get_stress`           | `averageLevel`                            | `values.overallStressLevel`                                                                            |
+|                        | `maxLevel`, `samples`                     | always `null` or absent: this endpoint has no daily maximum and no intraday readings                   |
+| `get_steps`            | `steps`, `distanceMeters`, `goal`         | `totalSteps`, `totalDistance`, `stepGoal`. Days where steps and distance are both 0 are dropped.       |
+| `get_weight`           | `date`, `timestamp`                       | `calendarDate`, `timestampGMT`                                                                         |
+|                        | `weightKg`                                | `weight` (documented as kg; values above 500 are treated as grams)                                     |
+|                        | `bmi`, `bodyFatPercent`                   | `bmi`, `bodyFat`                                                                                       |
+| `get_activities`       | `id`, `name`, `type`                      | `activityId`, `activityName`, `activityType.typeKey`                                                   |
+|                        | `startTime`                               | `beginTimestamp`, falling back to `startTimeGMT`                                                       |
+|                        | duration, distance, calories, heart rate  | `duration`, `distance`, `calories`, `averageHR`, `maxHR`                                               |
+| `get_activity_details` | elevation, speed, training effect         | `summaryDTO`: `elevationGain`, `averageSpeed`, `maxSpeed`, `trainingEffect`, `anaerobicTrainingEffect` |
+|                        | `laps`                                    | always `null`: the documented API has typed split summaries, not laps                                  |
+
+Activity paging: the server asks for `limit + 1` items to learn whether another page exists, because the API returns no total. The `activityType` filter is passed to Garmin, which accepts only **parent** type keys such as `running` or `cycling`.
+
+### To confirm in the live check (built 2026-12-08, not yet verified)
+
+- `sleepScores.overall` is the key of the overall sleep score.
+- `calendarDate` on sleep is the wake-up date, not the date the night started.
+- Body Battery readings come back without the `chunks` parameter, and their timestamps are epoch milliseconds.
+- Weight is in kilograms, as documented.
+- Heart rate on a day with no data returns an empty body or an object without values, not an error.
+- `get_activity_details` returns 404 for an id that does not exist.
+
 ## Devices
 
 The device the spec calls "Circa" is sold by Garmin as **CIRQA**. The API returns account-level data that has been synced to Garmin Connect, so what is available depends on what the device records. Which CIRQA metrics actually show up must be checked in the live smoke test.
@@ -96,8 +146,8 @@ The project avoids Garmin logos and any wording that implies endorsement.
 
 ## Open questions (need a live, owner-approved check)
 
-- Exact response shapes, field names and units for each endpoint. Zod schemas will be written from real responses and kept tolerant of extra fields.
+- Exact response shapes and units for each endpoint other than the daily summary (see the checklist above).
 - Rate limits: none are published. The client already backs off on 429 and honours `Retry-After`.
-- Activity search pagination parameters (start/limit) and the maximum page size.
+- The maximum activity page size. The documented default is 99; this server asks for at most 51.
 - How far back the history window goes.
 - Whether the token exchange endpoint has its own rate limits.

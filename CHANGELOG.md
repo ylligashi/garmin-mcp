@@ -16,3 +16,9 @@ All notable changes are documented here. This project follows [Semantic Versioni
 - A Dockerfile, a Compose example, a Fly.io template, and CI and release workflows.
 - Phase-zero validation record and Garmin Personal API notes.
 - Garmin Personal API provider (`GARMIN_PROVIDER=garmin`): API key exchange with automatic token renewal, and `get_daily_summary` from the v2 daily summaries endpoint, verified against the live API.
+- The Garmin Personal API provider now serves every tool: sleep, Body Battery, heart rate, HRV, stress, steps, weight, activities and activity details. Requests are split to each endpoint's documented range limit. These tools are not yet verified against the live API.
+- An end-to-end setup guide (`docs/setup.md`) and more troubleshooting entries.
+
+### Changed
+
+- The upstream HTTP client treats an empty JSON response (for example HTTP 204) as "no data" instead of an error.

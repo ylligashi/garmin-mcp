@@ -34,6 +34,12 @@ export function parseRetryAfter(value: string | null, now: number = Date.now()):
   return Math.max(0, date - now);
 }
 
+async function readJsonOrNull(response: Response): Promise<unknown> {
+  if (response.status === 204) return null;
+  const text = await response.text();
+  return text.trim() === '' ? null : (JSON.parse(text) as unknown);
+}
+
 /**
  * Centralized upstream HTTP client: host allowlist, timeouts, bounded
  * exponential backoff with full jitter, Retry-After handling and error
@@ -83,13 +89,13 @@ export class HttpClient {
     return Math.round(this.random() * ceiling);
   }
 
-  /** GET a JSON document. */
+  /** GET a JSON document. An empty body (for example HTTP 204) resolves to null. */
   async getJson(
     path: string,
     query?: Record<string, string | number | undefined>,
     init: { signal?: AbortSignal } = {},
   ): Promise<unknown> {
-    return this.send('GET', this.resolve(path, query), 'application/json', (r) => r.json(), init.signal);
+    return this.send('GET', this.resolve(path, query), 'application/json', readJsonOrNull, init.signal);
   }
 
   /** POST without a body and return the response as trimmed text. */

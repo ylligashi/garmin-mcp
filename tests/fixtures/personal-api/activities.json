@@ -1,0 +1,33 @@
+[
+  {
+    "activityId": 1000000002,
+    "activityName": "Evening Run",
+    "startTimeGMT": "2026-12-01 16:30:00",
+    "beginTimestamp": 1796142600000,
+    "activityType": { "typeId": 1, "typeKey": "running", "parentTypeId": 17 },
+    "distance": 8012.4,
+    "duration": 2700.5,
+    "calories": 540,
+    "averageHR": 148,
+    "maxHR": 171
+  },
+  {
+    "activityId": 1000000001,
+    "activityName": "Strength",
+    "startTimeGMT": "2026-11-30 07:00:00",
+    "activityType": { "typeId": 13, "typeKey": "strength_training", "parentTypeId": 29 },
+    "distance": 0,
+    "duration": 1800,
+    "calories": 210,
+    "averageHR": 102,
+    "maxHR": 139
+  },
+  {
+    "activityId": 1000000000,
+    "activityName": "Walk",
+    "startTimeGMT": "2026-11-29 12:00:00",
+    "activityType": { "typeKey": "walking" },
+    "distance": 2500,
+    "duration": 1500
+  }
+]

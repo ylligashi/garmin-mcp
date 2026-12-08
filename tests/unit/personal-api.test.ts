@@ -8,7 +8,7 @@ import {
   PersonalApiProvider,
   TOKEN_PATH,
 } from '../../src/garmin/personal-api.js';
-import { dailySummarySchema } from '../../src/garmin/types.js';
+import { dailySummarySchema, METRICS } from '../../src/garmin/types.js';
 import { AppError } from '../../src/utils/errors.js';
 import { FIXED_NOW, makeService } from '../helpers.js';
 
@@ -209,11 +209,10 @@ describe('PersonalApiProvider', () => {
     expect(data[1]!.url.searchParams.get('startDate')).toBe('2026-11-01');
   });
 
-  it('advertises only daily summaries and refuses the rest', async () => {
+  it('advertises every metric and reports real data', () => {
     const { p } = provider(standardHandler());
-    expect([...p.capabilities]).toEqual(['dailySummary']);
+    expect([...p.capabilities].sort()).toEqual([...METRICS].sort());
     expect(p.synthetic).toBe(false);
-    await expect(p.getSleep()).rejects.toMatchObject({ code: 'NOT_SUPPORTED' });
   });
 
   it('serves get_daily_summary through the health service', async () => {

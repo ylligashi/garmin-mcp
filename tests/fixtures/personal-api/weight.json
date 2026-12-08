@@ -1,0 +1,19 @@
+[
+  {
+    "date": 1795996800000,
+    "calendarDate": "2026-11-30",
+    "weight": 70.5,
+    "bmi": 22.1,
+    "bodyFat": 18.2,
+    "timestampGMT": 1796022000000
+  },
+  {
+    "date": 1796083200000,
+    "calendarDate": "2026-12-01",
+    "weight": 70200,
+    "bmi": null,
+    "bodyFat": null,
+    "timestampGMT": 1796108400000
+  },
+  { "calendarDate": "2026-12-01", "weight": null }
+]
