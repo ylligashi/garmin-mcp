@@ -3,7 +3,7 @@
 There are two separate credentials:
 
 1. **Client → this server.** An OAuth 2.1 access token issued by an external authorization server (AS). This server is only a _resource server_. It never sees passwords and never issues tokens.
-2. **This server → Garmin.** The owner's Garmin Personal API key, which is exchanged for a 24-hour token. This part is planned; see [garmin-api.md](garmin-api.md).
+2. **This server → Garmin.** The owner's Garmin Personal API key, which is exchanged for a 24-hour token; see [garmin-api.md](garmin-api.md).
 
 Neither credential is ever passed through to the other side.
 
@@ -30,13 +30,13 @@ AuthKit is free up to 1M MAU and supports what current remote MCP clients need:
 - PKCE S256;
 - a `resource` indicator that becomes `aud`.
 
-Setup:
+Setup (dashboard names as documented by WorkOS, checked 2026-12-08):
 
-1. Create a WorkOS account and an AuthKit environment.
-2. Enable dynamic client registration and/or CIMD for MCP clients.
-3. Set `AUTH_ISSUER` to your AuthKit domain, for example `https://<subdomain>.authkit.app`. JWKS discovery is automatic, and `AUTH_JWKS_URL=https://<subdomain>.authkit.app/oauth2/jwks` can pin it.
-4. Sign in once and copy your **user id** into `AUTH_ALLOWED_SUBJECT`.
-5. If the provider asks for redirect URIs, add the one your MCP client documents.
+1. Create a WorkOS account. Use the **Staging** environment while testing.
+2. Under **Connect → Configuration**, turn on **Client ID Metadata Document (CIMD)**. Also turn on **Dynamic Client Registration** if your MCP client does not support CIMD yet.
+3. Add a **Resource Indicator** equal to this server's MCP endpoint, `https://<app>.fly.dev/mcp`, and mark it **Set as default** so that clients which omit `resource` still get the right `aud`. It must equal `AUTH_AUDIENCE`, which defaults to `PUBLIC_BASE_URL/mcp`. Without a resource indicator, WorkOS issues tokens whose `aud` is the environment's client ID, and this server rejects them.
+4. Set `AUTH_ISSUER` to your AuthKit domain, for example `https://<subdomain>.authkit.app`. Confirm it at `https://<subdomain>.authkit.app/.well-known/oauth-authorization-server`. JWKS discovery is automatic; `AUTH_JWKS_URL=https://<subdomain>.authkit.app/oauth2/jwks` pins it.
+5. Sign up once through AuthKit with your own email address, then copy your user id (`user_…`, shown on your user under **Users**) into `AUTH_ALLOWED_SUBJECT`. Anyone else who signs up is rejected by this allowlist.
 
 Check the provider's current documentation and pricing before relying on these steps.
 
