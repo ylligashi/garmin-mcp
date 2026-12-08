@@ -25,9 +25,19 @@ import {
   type StressDay,
   type WeightMeasurement,
 } from '../garmin/types.js';
-import { daysInRange, localDate, resolveDate, resolveRange, type DateRange } from '../utils/dates.js';
-import { AppError } from '../utils/errors.js';
-import { summarize, sum, type SummaryStatistics } from '../utils/statistics.js';
+import {
+  addDays,
+  daysInRange,
+  eachDate,
+  localClock,
+  localDate,
+  minutesFromMidnight,
+  resolveDate,
+  resolveRange,
+  type DateRange,
+} from '../utils/dates.js';
+import { AppError, toAppError } from '../utils/errors.js';
+import { round, summarize, sum, type SummaryStatistics } from '../utils/statistics.js';
 import { fieldsMissingEverywhere, type Envelope } from './envelope.js';
 
 export interface HealthServiceOptions {
@@ -72,6 +82,67 @@ export interface ActivitiesData {
     nextCursor: string | null;
   };
 }
+
+export interface SleepNight extends Sleep {
+  bedtimeLocal: string | null;
+  wakeTimeLocal: string | null;
+}
+
+export interface WeeklyDay {
+  date: string;
+  steps: number | null;
+  distanceMeters: number | null;
+  activeCalories: number | null;
+  intensityMinutes: number | null;
+  restingHeartRateBpm: number | null;
+  averageStressLevel: number | null;
+  bodyBatteryHighest: number | null;
+  bodyBatteryLowest: number | null;
+  sleepDurationSeconds: number | null;
+  sleepScore: number | null;
+}
+
+export interface MetricComparison {
+  unit: string;
+  weekMean: number | null;
+  baselineMean: number | null;
+  difference: number | null;
+  percentChange: number | null;
+}
+
+export interface WeeklySummaryData {
+  days: WeeklyDay[];
+  totals: {
+    steps: number | null;
+    distanceMeters: number | null;
+    activeCalories: number | null;
+    intensityMinutes: number | null;
+  };
+  statistics: DerivedStatistics;
+  baseline: { period: DateRange; daysWithData: number };
+  comparison: Record<string, MetricComparison>;
+}
+
+/** Days in a weekly summary, and how many preceding days form its baseline. */
+const WEEK_DAYS = 7;
+const BASELINE_DAYS = 28;
+const PATTERN_DEFAULT_NIGHTS = 7;
+
+const WEEKLY_METRICS: ReadonlyArray<[keyof Omit<WeeklyDay, 'date'>, string]> = [
+  ['steps', 'steps'],
+  ['distanceMeters', 'm'],
+  ['activeCalories', 'kcal'],
+  ['intensityMinutes', 'min'],
+  ['restingHeartRateBpm', 'bpm'],
+  ['averageStressLevel', 'stress level (0-100)'],
+  ['bodyBatteryHighest', 'Body Battery (0-100)'],
+  ['bodyBatteryLowest', 'Body Battery (0-100)'],
+  ['sleepDurationSeconds', 's'],
+  ['sleepScore', 'score (0-100)'],
+];
+
+const WEEKLY_METHOD =
+  'Calculated by this server. `statistics` covers the 7 requested days; `comparison` compares their mean with the mean of the 28 days before them. Days without a value are excluded.';
 
 interface Fetched<T> {
   value: T;
@@ -275,6 +346,168 @@ export class HealthService {
     );
     const fields = Object.keys(sleepSchema.shape).filter((f) => f !== 'date');
     return this.single('sleep', range, fetched, fields);
+  }
+
+  /** Several nights with local bedtime and wake time. Defaults to the 7 nights ending today. */
+  async getSleepPatterns(startDate?: string, endDate?: string): Promise<Envelope<DaysData<SleepNight>>> {
+    this.requireCapability('sleep');
+    const end = this.date(endDate);
+    const range = this.range(startDate ?? addDays(end, -(PATTERN_DEFAULT_NIGHTS - 1)), end);
+    const fetched = await this.load(
+      `sleep-range:${range.startDate}:${range.endDate}`,
+      this.ttlMs('sleep', range),
+      async () => validate(z.array(sleepSchema), await this.provider.getSleep({ range, timeZone: this.timeZone })),
+    );
+    const nights: SleepNight[] = fetched.value.map((n) => ({
+      ...n,
+      bedtimeLocal: localClock(n.startTime, this.timeZone),
+      wakeTimeLocal: localClock(n.endTime, this.timeZone),
+    }));
+    const pick = (f: (n: SleepNight) => number | null) => nights.map(f);
+    return this.days(
+      range,
+      { value: nights, fetchedAt: fetched.fetchedAt },
+      ['durationSeconds', 'deepSeconds', 'lightSeconds', 'remSeconds', 'awakeSeconds', 'sleepScore'],
+      {
+        durationSeconds: stats(
+          's',
+          pick((n) => n.durationSeconds),
+        ),
+        sleepScore: stats(
+          'score (0-100)',
+          pick((n) => n.sleepScore),
+        ),
+        deepSeconds: stats(
+          's',
+          pick((n) => n.deepSeconds),
+        ),
+        lightSeconds: stats(
+          's',
+          pick((n) => n.lightSeconds),
+        ),
+        remSeconds: stats(
+          's',
+          pick((n) => n.remSeconds),
+        ),
+        awakeSeconds: stats(
+          's',
+          pick((n) => n.awakeSeconds),
+        ),
+        bedtimeMinutesFromMidnight: stats(
+          'minutes from local midnight (negative = before midnight)',
+          pick((n) => minutesFromMidnight(n.bedtimeLocal, true)),
+        ),
+        wakeTimeMinutesFromMidnight: stats(
+          'minutes from local midnight',
+          pick((n) => minutesFromMidnight(n.wakeTimeLocal, false)),
+        ),
+      },
+    );
+  }
+
+  /**
+   * Seven days of activity, recovery and sleep ending on `endDate`, compared
+   * with the 28 days before them. Sleep comes from the sleep endpoint when
+   * the provider supports it, because some daily summaries carry no sleep.
+   */
+  async getWeeklySummary(endDate?: string): Promise<Envelope<WeeklySummaryData>> {
+    this.requireCapability('dailySummary');
+    const end = this.date(endDate);
+    const week = { startDate: addDays(end, -(WEEK_DAYS - 1)), endDate: end };
+    const baseline = { startDate: addDays(week.startDate, -BASELINE_DAYS), endDate: addDays(week.startDate, -1) };
+    const all = { startDate: baseline.startDate, endDate: end };
+    const warnings: string[] = [];
+
+    const summariesP = this.load(`daily:${all.startDate}:${all.endDate}`, this.ttlMs('daily', all), async () =>
+      validate(
+        z.array(dailySummarySchema),
+        await this.provider.getDailySummaries({ range: all, timeZone: this.timeZone }),
+      ),
+    );
+    const sleepP: Promise<Fetched<Sleep[]> | null> = this.supports('sleep')
+      ? this.load(`sleep-range:${all.startDate}:${all.endDate}`, this.ttlMs('sleep', all), async () =>
+          validate(z.array(sleepSchema), await this.provider.getSleep({ range: all, timeZone: this.timeZone })),
+        ).catch((error: unknown) => {
+          warnings.push(`Sleep could not be loaded (${toAppError(error).code}); sleep values are null.`);
+          return null;
+        })
+      : Promise.resolve(null);
+    const [summaries, sleep] = await Promise.all([summariesP, sleepP]);
+
+    const summaryByDate = new Map(summaries.value.map((s) => [s.date, s]));
+    const sleepByDate = new Map((sleep?.value ?? []).map((s) => [s.date, s]));
+    const toDay = (date: string): WeeklyDay => {
+      const s = summaryByDate.get(date);
+      const n = sleepByDate.get(date);
+      return {
+        date,
+        steps: s?.steps ?? null,
+        distanceMeters: s?.distanceMeters ?? null,
+        activeCalories: s?.activeCalories ?? null,
+        intensityMinutes: s?.intensityMinutes ?? null,
+        restingHeartRateBpm: s?.restingHeartRateBpm ?? null,
+        averageStressLevel: s?.averageStressLevel ?? null,
+        bodyBatteryHighest: s?.bodyBatteryHighest ?? null,
+        bodyBatteryLowest: s?.bodyBatteryLowest ?? null,
+        sleepDurationSeconds: n?.durationSeconds ?? s?.sleepDurationSeconds ?? null,
+        sleepScore: n?.sleepScore ?? null,
+      };
+    };
+    const hasData = (d: WeeklyDay) => WEEKLY_METRICS.some(([k]) => d[k] !== null);
+    const weekDays = eachDate(week).map(toDay).filter(hasData);
+    const baselineDays = eachDate(baseline).map(toDay).filter(hasData);
+
+    const statistics: Record<string, Statistic> = {};
+    const comparison: Record<string, MetricComparison> = {};
+    for (const [key, unit] of WEEKLY_METRICS) {
+      const w = stats(
+        unit,
+        weekDays.map((d) => d[key]),
+      );
+      const b = stats(
+        unit,
+        baselineDays.map((d) => d[key]),
+      );
+      statistics[key] = w;
+      const difference = w.mean !== null && b.mean !== null ? round(w.mean - b.mean, 1) : null;
+      comparison[key] = {
+        unit,
+        weekMean: w.mean,
+        baselineMean: b.mean,
+        difference,
+        percentChange: difference !== null && b.mean ? round((difference / b.mean) * 100, 1) : null,
+      };
+    }
+
+    if (weekDays.length < WEEK_DAYS) warnings.push(`${WEEK_DAYS - weekDays.length} of ${WEEK_DAYS} days have no data.`);
+    if (baselineDays.length < BASELINE_DAYS / 2) {
+      warnings.push(
+        `Only ${baselineDays.length} of ${BASELINE_DAYS} baseline days have data; treat the comparison with care.`,
+      );
+    }
+
+    return this.envelope(
+      week,
+      summaries.fetchedAt,
+      {
+        days: weekDays,
+        totals: {
+          steps: sum(weekDays.map((d) => d.steps)),
+          distanceMeters: sum(weekDays.map((d) => d.distanceMeters)),
+          activeCalories: sum(weekDays.map((d) => d.activeCalories)),
+          intensityMinutes: sum(weekDays.map((d) => d.intensityMinutes)),
+        },
+        statistics: { derived: true, method: WEEKLY_METHOD, values: statistics },
+        baseline: { period: baseline, daysWithData: baselineDays.length },
+        comparison,
+      },
+      {
+        missingMetrics: WEEKLY_METRICS.filter(([k]) => weekDays.every((d) => d[k] === null)).map(([k]) => k),
+        warnings,
+        partial: weekDays.length < WEEK_DAYS,
+        coverage: { requestedDays: WEEK_DAYS, daysWithData: weekDays.length },
+      },
+    );
   }
 
   async getBodyBattery(date?: string, includeSamples = false): Promise<Envelope<BodyBattery | null>> {

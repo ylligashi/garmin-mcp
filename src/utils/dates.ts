@@ -64,6 +64,25 @@ export function localDate(instant: Date, timeZone: string): string {
   }).format(instant);
 }
 
+/** Local wall-clock time (HH:MM, 24-hour) of an ISO instant, or null when absent or invalid. */
+export function localClock(iso: string | null, timeZone: string): string | null {
+  if (iso === null) return null;
+  const instant = new Date(iso);
+  if (Number.isNaN(instant.getTime())) return null;
+  return new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(
+    instant,
+  );
+}
+
+/** Minutes from local midnight for an HH:MM clock time; times from noon on are negative (before midnight). */
+export function minutesFromMidnight(clock: string | null, wrapAfterNoon: boolean): number | null {
+  if (clock === null) return null;
+  const [h, m] = clock.split(':').map(Number);
+  if (h === undefined || m === undefined || Number.isNaN(h) || Number.isNaN(m)) return null;
+  const minutes = h * 60 + m;
+  return wrapAfterNoon && minutes >= 12 * 60 ? minutes - 24 * 60 : minutes;
+}
+
 /** Offset of the zone from UTC at the given instant, in milliseconds. */
 export function zoneOffsetMs(instant: number, timeZone: string): number {
   const parts = new Intl.DateTimeFormat('en-US', {

@@ -4,13 +4,13 @@ A self-hosted, **read-only** [Model Context Protocol](https://modelcontextprotoc
 
 > **Unofficial project.** This project is independent and is not affiliated with, endorsed by, or supported by Garmin. "Garmin" and "Garmin Connect" are trademarks of their owners. Nothing it returns is medical advice.
 
-> **Status: pre-release (v0.1).** The MCP server, both transports and OAuth protection are complete. The Garmin Personal API adapter implements all ten tools; `get_daily_summary` has been verified against the live API and the others are awaiting a live check. See [docs/garmin-api.md](docs/garmin-api.md).
+> **Status: pre-release (v0.1).** The MCP server, both transports and OAuth protection are complete. The Garmin Personal API adapter implements every tool; `get_daily_summary` has been verified against the live API and the others are awaiting a live check. See [docs/garmin-api.md](docs/garmin-api.md).
 
 **New here? Follow the [setup guide](docs/setup.md)** to go from zero to your own data in an MCP client.
 
 ## Features
 
-- Ten read-only tools: daily summary, sleep, Body Battery, heart rate, HRV, stress, steps, weight, activities, and activity details.
+- Twelve read-only tools: daily summary, sleep, Body Battery, heart rate, HRV, stress, steps, weight, activities, and activity details, plus sleep patterns and a weekly summary that compare recent days with your own 4-week baseline.
 - Every response states its source, time zone, period, coverage, missing metrics and warnings. Missing values are `null` and never `0`.
 - Two transports:
   - **stdio** for local clients. It opens no network listener.
@@ -29,6 +29,8 @@ A self-hosted, **read-only** [Model Context Protocol](https://modelcontextprotoc
 | `get_weight`           | ✅            | built, not yet verified  |
 | `get_activities`       | ✅            | built, not yet verified  |
 | `get_activity_details` | ✅            | built, not yet verified  |
+| `get_sleep_patterns`   | ✅            | built, not yet verified  |
+| `get_weekly_summary`   | ✅            | built, not yet verified  |
 
 "Built" means mapped from the official OpenAPI document and tested against synthetic fixtures. A tool is marked verified only after it has been checked against the live API.
 

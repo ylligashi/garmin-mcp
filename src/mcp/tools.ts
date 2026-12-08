@@ -121,11 +121,86 @@ export function registerTools(server: McpServer, { service, logger }: ToolDeps):
     {
       title: 'Sleep',
       description:
-        'Sleep for the night that ENDED on the given local date (the wake-up date). Defaults to last night (today). Returns start/end timestamps, duration and stage durations in seconds, and sleep score.',
+        'Sleep for the night that ENDED on the given local date (the wake-up date). Defaults to last night (today). Returns start/end timestamps, duration and stage durations in seconds, and sleep score. For context, also call get_sleep_patterns to compare with recent nights.',
       inputSchema: z.object({ date: date.optional().describe('Wake-up date YYYY-MM-DD') }),
       outputSchema: envelopeSchema(sleepSchema.nullable()),
     },
     (i) => service.getSleep(i.date),
+  );
+
+  add(
+    'sleep',
+    'get_sleep_patterns',
+    {
+      title: 'Sleep patterns',
+      description:
+        'Sleep across several nights (default: the 7 nights ending today): per night duration, stages, score and local bedtime/wake time, plus averages and ranges. Use it for trends, consistency, and to compare last night with recent nights.',
+      inputSchema: z.object({
+        startDate: date.optional().describe('First wake-up date; defaults to 6 days before endDate'),
+        endDate: date.optional().describe('Last wake-up date; defaults to today'),
+      }),
+      outputSchema: envelopeSchema(
+        daysOf(
+          sleepSchema.extend({
+            bedtimeLocal: z.string().nullable().describe('Local clock time HH:MM'),
+            wakeTimeLocal: z.string().nullable().describe('Local clock time HH:MM'),
+          }),
+        ),
+      ),
+    },
+    (i) => service.getSleepPatterns(i.startDate, i.endDate),
+  );
+
+  add(
+    'dailySummary',
+    'get_weekly_summary',
+    {
+      title: 'Weekly summary',
+      description:
+        'Seven days ending on endDate (default today): per-day steps, distance, active calories, intensity minutes, resting heart rate, stress, Body Battery and sleep, with weekly totals, averages and a comparison against the 28 days before. Good first call for "how was my week" or "am I recovering".',
+      inputSchema: z.object({ endDate: date.optional().describe('Last day of the week; defaults to today') }),
+      outputSchema: envelopeSchema(
+        z.object({
+          days: z.array(
+            z.object({
+              date: z.string(),
+              steps: z.number().nullable(),
+              distanceMeters: z.number().nullable(),
+              activeCalories: z.number().nullable(),
+              intensityMinutes: z.number().nullable(),
+              restingHeartRateBpm: z.number().nullable(),
+              averageStressLevel: z.number().nullable(),
+              bodyBatteryHighest: z.number().nullable(),
+              bodyBatteryLowest: z.number().nullable(),
+              sleepDurationSeconds: z.number().nullable(),
+              sleepScore: z.number().nullable(),
+            }),
+          ),
+          totals: z.object({
+            steps: z.number().nullable(),
+            distanceMeters: z.number().nullable(),
+            activeCalories: z.number().nullable(),
+            intensityMinutes: z.number().nullable(),
+          }),
+          statistics: derivedStatisticsSchema,
+          baseline: z.object({
+            period: z.object({ startDate: z.string(), endDate: z.string() }),
+            daysWithData: z.number(),
+          }),
+          comparison: z.record(
+            z.string(),
+            z.object({
+              unit: z.string(),
+              weekMean: z.number().nullable(),
+              baselineMean: z.number().nullable(),
+              difference: z.number().nullable(),
+              percentChange: z.number().nullable(),
+            }),
+          ),
+        }),
+      ),
+    },
+    (i) => service.getWeeklySummary(i.endDate),
   );
 
   add(

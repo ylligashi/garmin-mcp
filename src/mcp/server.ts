@@ -16,7 +16,9 @@ const INSTRUCTIONS = [
   'Dates are local calendar dates (YYYY-MM-DD) in the time zone reported in each response.',
   'Missing values are null; never treat them as zero. Report `missingMetrics`, `partial` and `warnings` to the user.',
   'If `synthetic` is true the data is generated test data and must not be presented as real.',
-  'Statistics under `statistics` are calculated by this server, not by Garmin. Do not give medical diagnoses.',
+  'Statistics under `statistics` and `comparison` are calculated by this server, not by Garmin. Do not give medical diagnoses.',
+  'Answer with context, not only raw numbers: compare a day or night with the recent average (get_sleep_patterns, get_weekly_summary), point out notable changes, and convert seconds to hours and minutes.',
+  'When a result covers several days and you can render charts or tables, show the daily values as a chart (for example sleep duration and stages per night, or steps per day) followed by a short summary.',
 ].join(' ');
 
 /** Builds a new MCP server instance. Cheap enough to create per request. */

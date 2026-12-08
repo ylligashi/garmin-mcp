@@ -18,7 +18,7 @@ describe('stdio transport', () => {
     await client.connect(transport);
     try {
       const { tools } = await client.listTools();
-      expect(tools.length).toBe(10);
+      expect(tools.length).toBe(12);
       const result = await client.callTool({
         name: 'get_hrv',
         arguments: { startDate: '2026-11-01', endDate: '2026-11-07' },

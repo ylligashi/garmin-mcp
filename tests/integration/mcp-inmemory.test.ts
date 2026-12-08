@@ -32,8 +32,10 @@ describe('MCP server (in-memory)', () => {
       'get_heart_rate',
       'get_hrv',
       'get_sleep',
+      'get_sleep_patterns',
       'get_steps',
       'get_stress',
+      'get_weekly_summary',
       'get_weight',
     ]);
     for (const tool of tools) {
@@ -47,7 +49,7 @@ describe('MCP server (in-memory)', () => {
   it('only registers tools the provider supports', async () => {
     const c = await connect(new MockGarminProvider({ capabilities: ['steps', 'sleep'] }));
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(['get_sleep', 'get_steps']);
+    expect(tools.map((t) => t.name).sort()).toEqual(['get_sleep', 'get_sleep_patterns', 'get_steps']);
   });
 
   it('returns structured content for a valid call', async () => {
