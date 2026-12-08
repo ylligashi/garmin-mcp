@@ -2530,6 +2530,10 @@ export function garminWidget(view: string): void {
     lastW = width;
     lastH = height;
     notify('ui/notifications/size-changed', { width, height });
+    const sdk = rec((window as unknown as Rec).openai);
+    if (typeof sdk.notifyIntrinsicHeight === 'function') {
+      (sdk.notifyIntrinsicHeight as (h: number) => void).call(sdk, height);
+    }
   };
   const scheduleSize = (): void => {
     if (scheduled) return;
@@ -2571,13 +2575,17 @@ export function garminWidget(view: string): void {
 
   // Hosts that expose the result as globals (window.openai), as some mobile clients do, instead of or as
   // well as sending ui/notifications/tool-result.
+  let lastGlobalOutput: unknown = null;
   const readGlobals = (): void => {
     const g = rec((window as unknown as Rec).openai);
     const theme = str(g.theme);
     const loc = str(g.locale);
     if (theme !== null || loc !== null) applyContext({ theme, locale: loc });
     const output = g.toolOutput;
-    if (!lastResult && isRec(output) && Object.keys(output).length > 0) render({ structuredContent: output });
+    if (isRec(output) && Object.keys(output).length > 0 && output !== lastGlobalOutput) {
+      lastGlobalOutput = output;
+      render({ structuredContent: output });
+    }
   };
   window.addEventListener('openai:set_globals', readGlobals);
   readGlobals();

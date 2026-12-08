@@ -37,14 +37,36 @@ export const VIEW_FOR_TOOL: Readonly<Record<string, string>> = {
   get_activity_details: 'activity-details',
 };
 
+/**
+ * MIME type of the Apps SDK card format. Some clients (for example mobile apps) render only this format, not
+ * MCP Apps, so every card is also served under a second URI with this type. The HTML is the same: the widget
+ * reads its data from either bridge.
+ */
+export const APPS_SDK_MIME_TYPE = 'text/html+skybridge';
+
 export function uiResourceUri(view: string): string {
   return `ui://garmin/${view}-${UI_VERSION}.html`;
 }
 
-/** Tool `_meta` that links a tool to its card, or undefined when the tool has none. */
-export function uiMetaForTool(tool: string): { ui: { resourceUri: string } } | undefined {
+export function appsSdkResourceUri(view: string): string {
+  return `ui://garmin/${view}-${UI_VERSION}.sdk.html`;
+}
+
+/** Tells the client what the card already shows, so its text answer does not repeat it. */
+function widgetDescription(view: string): string {
+  return `The user already sees a Garmin ${view.replace(/-/g, ' ')} card with the headline value, tiles, chart and data table. Do not repeat those numbers, tables or charts. Reply with one short headline and only insights the card cannot show.`;
+}
+
+/** Tool `_meta` that links a tool to its card in both formats, or undefined when the tool has none. */
+export function uiMetaForTool(tool: string): Record<string, unknown> | undefined {
   const view = VIEW_FOR_TOOL[tool];
-  return view === undefined ? undefined : { ui: { resourceUri: uiResourceUri(view) } };
+  if (view === undefined) return undefined;
+  return {
+    ui: { resourceUri: uiResourceUri(view) },
+    'openai/outputTemplate': appsSdkResourceUri(view),
+    'openai/toolInvocation/invoking': 'Reading your Garmin data',
+    'openai/toolInvocation/invoked': 'Garmin data loaded',
+  };
 }
 
 // `</` must not appear inside an inline script; the widget source never needs it literally.
@@ -88,6 +110,28 @@ export function registerApps(server: McpServer, tools: readonly string[]): void 
       () => {
         html ??= appHtml(view);
         return { contents: [{ uri, mimeType: APP_MIME_TYPE, text: html, _meta: { ui: { prefersBorder: true } } }] };
+      },
+    );
+
+    const sdkUri = appsSdkResourceUri(view);
+    const sdkMeta = {
+      'openai/widgetPrefersBorder': true,
+      'openai/widgetDescription': widgetDescription(view),
+      // The card makes no network requests and loads nothing external.
+      'openai/widgetCSP': { connect_domains: [], resource_domains: [] },
+    };
+    server.registerResource(
+      `card-${view}-sdk`,
+      sdkUri,
+      {
+        title: `Garmin ${view.replace(/-/g, ' ')} card (Apps SDK)`,
+        description: `Interactive card for the ${view.replace(/-/g, ' ')} tool result, in the Apps SDK format.`,
+        mimeType: APPS_SDK_MIME_TYPE,
+        _meta: sdkMeta,
+      },
+      () => {
+        html ??= appHtml(view);
+        return { contents: [{ uri: sdkUri, mimeType: APPS_SDK_MIME_TYPE, text: html, _meta: sdkMeta }] };
       },
     );
   }
