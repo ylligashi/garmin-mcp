@@ -257,7 +257,13 @@ export class HealthService {
       validate(z.array(dailySummarySchema), await this.provider.getDailySummaries({ range, timeZone: this.timeZone })),
     );
     const fields = Object.keys(dailySummarySchema.shape).filter((f) => f !== 'date');
-    return this.single('daily summary', range, fetched, fields);
+    const result = this.single('daily summary', range, fetched, fields);
+    if (result.data && result.data.sleepDurationSeconds === null && this.provider.capabilities.has('sleep')) {
+      result.warnings.push(
+        'Sleep duration is not part of this summary. Call get_sleep for sleep duration, stages and score.',
+      );
+    }
+    return result;
   }
 
   async getSleep(date?: string): Promise<Envelope<Sleep | null>> {

@@ -108,7 +108,7 @@ export function registerTools(server: McpServer, { service, logger }: ToolDeps):
     {
       title: 'Daily summary',
       description:
-        'Daily totals for one local date: steps, distance (m), calories (kcal), resting/min/max heart rate (bpm), average stress (0-100), Body Battery high/low, sleep duration (s) and intensity minutes. Defaults to today.',
+        'Daily totals for one local date: steps, distance (m), calories (kcal), resting/min/max heart rate (bpm), average stress (0-100), Body Battery high/low, sleep duration (s) and intensity minutes. Defaults to today. Not for sleep questions: use get_sleep, which has duration, stages and score (some providers leave sleep duration null here).',
       inputSchema: z.object({ date: date.optional() }),
       outputSchema: envelopeSchema(dailySummarySchema.nullable()),
     },

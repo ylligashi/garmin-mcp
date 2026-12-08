@@ -221,5 +221,6 @@ describe('PersonalApiProvider', () => {
     const result = await service.getDailySummary('2026-11-29');
     expect(result.data?.steps).toBe(10234);
     expect(result.source).toBe('garmin');
+    expect(result.warnings.some((w) => w.includes('get_sleep'))).toBe(true);
   });
 });
