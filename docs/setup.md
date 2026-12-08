@@ -4,47 +4,79 @@ This guide takes you from nothing to a private, remote MCP server that only you 
 
 You will set up three things:
 
-| Piece                   | What it is for                                    | Cost (checked 2026-12-08)                       |
-| ----------------------- | ------------------------------------------------- | ----------------------------------------------- |
-| Garmin Personal API key | Lets the server read your Garmin data             | Free                                            |
-| WorkOS AuthKit          | Signs you in, so nobody else can call your server | Free up to 1M monthly active users              |
-| Fly.io                  | Runs the server on the internet with HTTPS        | About $4/month for one always-on 512 MB machine |
+| Piece                   | What it is for                                    | Cost (checked 2026-12-08)                                                       |
+| ----------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Garmin Personal API key | Lets the server read your Garmin data             | Free                                                                            |
+| WorkOS AuthKit          | Signs you in, so nobody else can call your server | Free up to 1M monthly active users                                              |
+| Fly.io                  | Runs the server on the internet with HTTPS        | About $3.70 to $4 a month for one always-on 512 MB machine, depending on region |
 
-If you only want to use the server on your own computer with a client that supports stdio, you need just the first part. Stop after [Part 2](#part-2-try-it-locally).
+If you only want to use the server on your own computer with a client that supports stdio, you need just the first two parts. Stop after [Part 2](#part-2-try-it-locally).
 
 > **Before you start:** this is an unofficial project, not affiliated with Garmin. The data it returns is not medical advice. Your MCP client and its model provider will see whatever data your tools return, so only connect clients you trust with health data.
 
 ## What you need
 
 - A Garmin Connect account with a device that syncs to it.
-- Node.js 24 or later and pnpm 12 (`corepack enable` installs pnpm).
+- [Node.js](https://nodejs.org/en/download) 24 or later. Then run `corepack enable`, which installs the pnpm version this project pins.
 - `git`, and a terminal. The commands below are for macOS or Linux with zsh or bash.
-- For remote use: a WorkOS account, a Fly.io account with a payment card, and an MCP client that supports remote servers (custom connectors). Support for remote MCP servers varies by client and plan.
+- For remote use: a [WorkOS](https://workos.com) account, a [Fly.io](https://fly.io/app/sign-up) account with a payment card, and an MCP client that supports remote servers (custom connectors). Support for remote MCP servers varies by client and plan.
 
 **Tip for zsh users:** paste commands without trailing `# comments`. Interactive zsh does not treat `#` as a comment by default, so the comment is passed to the command as arguments and it fails with a confusing error.
+
+## Where every value comes from
+
+Keep this table open while you work. Secrets go only in `.env` (local) or `fly secrets` (remote), never in `fly.toml`, a chat, an issue or a commit.
+
+| Setting                | Where you get it                                                                                         | Where it goes            | Secret? |
+| ---------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------ | ------- |
+| `GARMIN_API_KEY`       | Garmin Connect → Settings → **Personal API Key** ([Part 1](#part-1-create-your-garmin-personal-api-key)) | `.env` and `fly secrets` | Yes     |
+| `GARMIN_REGION`        | Only for Garmin Connect China accounts: `cn`. Leave it out otherwise (the default is `global`)           | `.env` and `fly.toml`    | No      |
+| `TZ`                   | Your IANA time zone, for example `Europe/Oslo` ([how to find it](#find-your-time-zone))                  | `.env` and `fly.toml`    | No      |
+| `PUBLIC_BASE_URL`      | `https://<app>.fly.dev`, where `<app>` is the Fly app name you choose                                    | `fly.toml`               | No      |
+| `AUTH_ISSUER`          | WorkOS → **Connect → Configuration** → AuthKit domain, for example `https://<subdomain>.authkit.app`     | `fly.toml`               | No      |
+| `AUTH_JWKS_URL`        | Optional: your AuthKit domain followed by `/oauth2/jwks`                                                 | `fly.toml`               | No      |
+| `AUTH_ALLOWED_SUBJECT` | WorkOS → **Users** → your user → the id starting with `user_`                                            | `fly secrets`            | Yes     |
 
 ---
 
 ## Part 1: Create your Garmin Personal API key
 
-1. Sign in at [Garmin Connect](https://connect.garmin.com) and open **Settings → Personal API** ([direct link](https://connect.garmin.com/app/settings/personalApiToken)).
-2. Create a key. Pick a lifetime (30, 90 or 180 days, or 1 year) and note the expiry date in your calendar. When it expires, the tools return `UPSTREAM_AUTH` until you create a new one.
-3. Copy the key once, straight into the `.env` file in the next part. Treat it like a password:
-   - never paste it into a chat, an issue or a commit;
-   - never type it on a command line, where it lands in shell history;
-   - do not share it. Garmin's terms are personal use only.
+The [Personal API](https://developer.garmin.com/gc-developer-program/personal/personal-api) is Garmin's official, read-only API for your own data. Any Garmin Connect account can create a key; there is no developer application. Keys are created on the **web** version of Garmin Connect, not in the phone app.
+
+1. Open [connect.garmin.com](https://connect.garmin.com) in a browser and sign in with your usual Garmin account.
+2. Open **Settings** (on some accounts it is called **Account Settings**) and choose **Personal API Key**, near the bottom of the list. Direct link: [connect.garmin.com/app/settings/personalApiToken](https://connect.garmin.com/app/settings/personalApiToken).
+3. Select **Create Key** and accept the Terms and Conditions.
+4. Choose an expiration: 30 days, 90 days, 180 days or 1 year. The menu shows the exact expiry date for each option. Put that date in your calendar. Garmin also emails you about a week before the key expires.
+5. Generate the key and **copy it straight away**. Garmin shows it only once. If you lose it, delete it and create a new one.
+6. The page now lists the key as **Active**, with its creation and expiry dates.
+
+Treat the key like a password:
+
+- paste it only into the `.env` file in Part 2, never into a chat, an issue or a commit;
+- never type it on a command line, where it lands in shell history;
+- do not share it. Garmin's terms are for individuals reading their own data, not for apps serving other people.
+
+Good to know:
+
+- You can have one key at a time. To replace it, delete the current key on the same page, then create a new one. The old key and every token made from it stop working immediately.
+- When the key expires or is deleted, the tools return `UPSTREAM_AUTH` until you put a new key in place ([Day-to-day](#day-to-day)).
+- Accounts on Garmin Connect China use the China API host. Set `GARMIN_REGION=cn` in `.env`, and add `GARMIN_REGION = "cn"` under `[env]` in `fly.toml`.
+- Garmin's own references: [Personal API overview](https://developer.garmin.com/gc-developer-program/personal/personal-api), [FAQ](https://developer.garmin.com/gc-developer-program/personal/personal-faq/), [endpoint reference](https://developer.garmin.com/gc-developer-program/personal/swagger-docs/). The endpoints this server uses are listed in [garmin-api.md](garmin-api.md).
 
 ## Part 2: Try it locally
+
+Clone the repository (use the clone URL from the green **Code** button on its GitHub page), install and build:
 
 ```sh
 git clone <repo-url> garmin-mcp
 cd garmin-mcp
+corepack enable
 pnpm install --frozen-lockfile
 pnpm build
 cp .env.example .env
 ```
 
-Open `.env` in an editor and set:
+Open `.env` in a text editor and set these three lines. Leave everything else as it is for now:
 
 ```
 GARMIN_PROVIDER=garmin
@@ -52,20 +84,35 @@ GARMIN_API_KEY=<paste your key here>
 TZ=<your IANA time zone, for example Europe/Oslo>
 ```
 
-`.env` is gitignored. Leave the remote settings as they are for now.
+`.env` is gitignored, so it never ends up in a commit.
 
-Check that real data comes back. Use `$PWD` so the path is absolute; a relative `--env-file` path fails with `.env: not found` because the Inspector starts the server from another directory:
+### Find your time zone
+
+`TZ` decides which local day "today" and "last night" mean. Use the IANA name, not an abbreviation such as `CET`:
+
+- macOS: run `readlink /etc/localtime` and use the part after `zoneinfo/`, for example `Europe/Oslo`.
+- Linux: run `timedatectl show -p Timezone --value`.
+- Or pick yours from the [list of IANA time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones).
+
+### Check that real data comes back
+
+Use `$PWD` so the path is absolute. A relative `--env-file` path fails with `.env: not found`, because the Inspector starts the server from another directory:
 
 ```sh
 npx @modelcontextprotocol/inspector --cli node --env-file="$PWD/.env" dist/index.js \
   --method tools/call --tool-name get_daily_summary --tool-arg date=YYYY-MM-DD
 ```
 
-Replace `YYYY-MM-DD` with yesterday's date. The result should include `"source": "garmin"` and `"synthetic": false`. If you see `"synthetic": true`, the file was not loaded or `GARMIN_PROVIDER` is still `mock`.
+Replace `YYYY-MM-DD` with yesterday's date. The result should include `"source": "garmin"` and `"synthetic": false`.
+
+- `"synthetic": true` means the file was not loaded or `GARMIN_PROVIDER` is still `mock`.
+- `UPSTREAM_AUTH` means the key is wrong, expired or deleted. Create a new one (Part 1).
 
 To explore every tool in a browser UI, drop `--cli` and the `--method …` arguments.
 
-**Local use with a stdio client.** Point your client at the built server and the same file:
+### Local use with a stdio client
+
+Point your client at the built server and the same file. Use absolute paths:
 
 ```json
 {
@@ -82,47 +129,59 @@ That is all you need for local use. The rest of this guide is for remote access.
 
 ## Part 3: Set up sign-in with WorkOS AuthKit
 
-The server never handles passwords. It only accepts access tokens signed by an authorization server that you control. These steps use WorkOS AuthKit; any OAuth 2.1 server that supports the same features works.
+The server never handles passwords. It only accepts access tokens signed by an authorization server that you control. These steps use WorkOS AuthKit; any OAuth 2.1 server that supports the same features works ([authentication.md](authentication.md)).
 
-First, pick your Fly.io app name, because the server URL depends on it. The name must be globally unique, for example `garmin-mcp-<something>`. Your MCP endpoint will be `https://<app>.fly.dev/mcp`.
+**First, choose your Fly.io app name**, because the server URL depends on it. It must be globally unique, lowercase, for example `garmin-mcp-<something>`. Your MCP endpoint will be `https://<app>.fly.dev/mcp`. You reserve the name in Part 4.
 
-1. Create a WorkOS account and stay in the **Staging** environment while testing.
-2. Go to **Connect → Configuration**:
-   - turn on **Client ID Metadata Document (CIMD)**;
-   - also turn on **Dynamic Client Registration** if your client does not support CIMD yet.
-3. Add a **Resource Indicator** equal to `https://<app>.fly.dev/mcp`, exactly, and mark it **Set as default**. Without it, WorkOS issues tokens for the wrong audience and the server rejects every request.
-4. Note your AuthKit domain, for example `https://<subdomain>.authkit.app`. Open `https://<subdomain>.authkit.app/.well-known/oauth-authorization-server` in a browser; if it returns JSON, the domain is right.
-5. Create **your own user**. Open your AuthKit domain, choose **Sign up**, and register with your email address. This is a new account on _your_ AuthKit, not your Garmin login and not your WorkOS dashboard login. If sign-in later says "Invalid email or password", it is usually because this account does not exist yet.
-6. In the WorkOS dashboard, open **Users**, click your user, and copy the id. It starts with `user_`. You will put it in `AUTH_ALLOWED_SUBJECT`, so that only you get in, even if someone else signs up on your AuthKit.
-
-Details and other providers: [authentication.md](authentication.md).
+1. **Create a WorkOS account** at [workos.com](https://workos.com) and open the [WorkOS Dashboard](https://dashboard.workos.com). Use the environment selector at the top to stay in the **Staging** environment while testing. Each environment has its own AuthKit domain, users and settings, so if you move to Production later, repeat this part there.
+2. **Turn on client registration.** In the sidebar, open **Connect → Configuration**. Under MCP Auth:
+   - turn on **Client ID Metadata Document (CIMD)**. It is off by default;
+   - also turn on **Dynamic Client Registration** if your MCP client does not support CIMD yet. When in doubt, turn on both.
+3. **Add your server as a resource indicator.** On the same page, in the **MCP resource indicators** section, add `https://<app>.fly.dev/mcp` exactly: `https`, no trailing slash, ending in `/mcp`. Then open the **…** menu next to it and select **Set as default**. Without this, WorkOS issues tokens for the wrong audience and the server rejects every request.
+4. **Copy your AuthKit domain.** It is shown on the same **Connect → Configuration** page (and under **Domains** in the sidebar) and looks like `https://<subdomain>.authkit.app`. This is your `AUTH_ISSUER`. To check it, open `https://<subdomain>.authkit.app/.well-known/oauth-authorization-server` in a browser. If it returns JSON, the domain is right.
+5. **Create your own user.** Open your AuthKit domain (`https://<subdomain>.authkit.app`) in a browser, choose **Sign up**, and register with your email address. This is a new account on _your_ AuthKit. It is not your Garmin login and not your WorkOS dashboard login. If sign-in later says "Invalid email or password", it is usually because this account does not exist yet.
+6. **Copy your user id.** In the WorkOS Dashboard sidebar, open **Users**, click the user you just created, and copy its id. It starts with `user_`. This is your `AUTH_ALLOWED_SUBJECT`. It makes sure only you get in, even if someone else signs up on your AuthKit.
 
 ## Part 4: Deploy to Fly.io
 
-1. Install the CLI and sign in:
+1. **Create a Fly.io account** at [fly.io/app/sign-up](https://fly.io/app/sign-up), then install the CLI and sign in:
 
    ```sh
    brew install flyctl
    fly auth login
    ```
 
-2. **Add a payment card** in the Fly dashboard. Without one, trial machines are stopped after a few minutes and your client will see the server disappear.
+   Without Homebrew, use `curl -L https://fly.io/install.sh | sh` and add the lines it prints to your shell profile ([install guide](https://docs.fly.io/flyctl/install/)).
 
-3. Create the app. This reserves the name and starts nothing:
+2. **Add a payment card** on the billing page of your organization: [fly.io/dashboard/personal/billing](https://fly.io/dashboard/personal/billing). Without one, trial machines are stopped after a few minutes and your client will see the server disappear. With a card, Fly includes $5 of usage a month, which covers one small machine. That allowance is **not** a spending cap; see [fly-io.md](deployment/fly-io.md) for keeping costs down.
+
+3. **Create the app.** This reserves the name and starts nothing:
 
    ```sh
    fly apps create <app>
    ```
 
-4. Create your deployment config from the template. Your copy is gitignored:
+4. **Create your deployment config** from the template. Your copy is gitignored:
 
    ```sh
    cp fly.toml.example fly.toml
    ```
 
-   Edit `fly.toml` and set `app`, `primary_region`, `TZ`, `GARMIN_PROVIDER = "garmin"`, `PUBLIC_BASE_URL = "https://<app>.fly.dev"`, and `AUTH_ISSUER = "https://<subdomain>.authkit.app"`. Optionally add `AUTH_JWKS_URL = "https://<subdomain>.authkit.app/oauth2/jwks"` to pin the signing keys instead of discovering them. Never put the key or your user id in this file.
+   Edit `fly.toml` and set:
 
-5. Store the two secrets. The first line copies the key from your local `.env` without printing it. In the second line, replace the **whole** placeholder with the id you copied in Part 3; a common mistake is to leave the placeholder in place, after which every request is refused with "subject not allowlisted".
+   | Key               | Value                                                                                                                                    |
+   | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+   | `app`             | `<app>`                                                                                                                                  |
+   | `primary_region`  | A region near you. `fly platform regions` lists them with their codes. Prices vary slightly by region; `iad` and `ewr` are the cheapest. |
+   | `TZ`              | Same as in `.env`                                                                                                                        |
+   | `GARMIN_PROVIDER` | `"garmin"`                                                                                                                               |
+   | `PUBLIC_BASE_URL` | `"https://<app>.fly.dev"`                                                                                                                |
+   | `AUTH_ISSUER`     | `"https://<subdomain>.authkit.app"`, exactly as copied in Part 3, step 4, with no trailing slash                                         |
+   | `AUTH_JWKS_URL`   | Optional: `"https://<subdomain>.authkit.app/oauth2/jwks"` to pin the signing keys instead of discovering them                            |
+
+   Never put the Garmin key or your user id in this file.
+
+5. **Store the two secrets.** The first line copies the key from your local `.env` without printing it. In the second line, replace the **whole** placeholder with the `user_…` id from Part 3, step 6. A common mistake is to leave the placeholder in place, after which every request is refused with "subject not allowlisted".
 
    ```sh
    grep '^GARMIN_API_KEY=' .env | fly secrets import --stage
@@ -132,7 +191,7 @@ Details and other providers: [authentication.md](authentication.md).
 
    `fly secrets list` should show both names, never their values.
 
-6. Deploy one machine and check it:
+6. **Deploy one machine and check it:**
 
    ```sh
    fly deploy --ha=false
@@ -164,7 +223,7 @@ If sign-in succeeds but tool calls fail, run `fly logs` while you retry:
 | `access token subject not allowlisted`                                | `AUTH_ALLOWED_SUBJECT` does not match your `user_…` id. Set it again (Part 4, step 5).                                                                                                          |
 | `access token rejected` with reason `ERR_JWT_CLAIM_VALIDATION_FAILED` | The `aud` or `iss` claim is wrong. Check that the WorkOS resource indicator is set as default and is exactly `PUBLIC_BASE_URL/mcp`, and that `AUTH_ISSUER` matches your AuthKit domain exactly. |
 | `access token rejected` with reason `ERR_JWT_EXPIRED`                 | The client holds an old token. Disconnect and reconnect the connector.                                                                                                                          |
-| `UPSTREAM_AUTH` in tool results                                       | The Garmin key expired or was revoked. Create a new one and import it again.                                                                                                                    |
+| `UPSTREAM_AUTH` in tool results                                       | The Garmin key expired or was deleted. Create a new one and import it again ([Day-to-day](#day-to-day)).                                                                                        |
 
 Changing a secret restarts the machine automatically. Changing `fly.toml` needs another `fly deploy --ha=false`.
 
@@ -172,10 +231,13 @@ Changing a secret restarts the machine automatically. Changing `fly.toml` needs 
 
 ## Day-to-day
 
-- **Update:** `git pull`, then `fly deploy --ha=false`.
-- **Rotate the Garmin key:** create a new key, put it in `.env`, run the `grep … | fly secrets import` line again, then revoke the old key in Garmin Connect.
-- **Pause:** `fly scale count 0`. **Remove everything:** `fly apps destroy <app>`, delete the WorkOS environment, and revoke the Garmin key.
-- **Costs:** set a billing alert in the Fly dashboard. The free allowance is not a spending cap.
+- **Update:** `git pull`, then `fly deploy --ha=false`. If an update adds tools, refresh or reconnect the connector in your client so it sees the new tool list.
+- **Replace the Garmin key** (before it expires, or after Garmin's reminder email):
+  1. On [connect.garmin.com/app/settings/personalApiToken](https://connect.garmin.com/app/settings/personalApiToken), delete the current key, then create a new one. Only one key can exist at a time, so the server stops working until the next two steps are done.
+  2. Put the new key in `.env`.
+  3. Run `grep '^GARMIN_API_KEY=' .env | fly secrets import`. The machine restarts with the new key.
+- **Pause:** `fly scale count 0`. **Remove everything:** `fly apps destroy <app>`, delete the WorkOS environment, and delete the Garmin key.
+- **Costs:** watch usage on [fly.io/dashboard/personal/billing](https://fly.io/dashboard/personal/billing). The monthly allowance is not a spending cap.
 
 ## What the server can and cannot tell you
 
