@@ -31,7 +31,7 @@ A self-hosted, **read-only** [Model Context Protocol](https://modelcontextprotoc
 | `get_activity_details` | ✅            | built, not yet verified  |
 | `get_sleep_patterns`   | ✅            | built, not yet verified  |
 | `get_weekly_summary`   | ✅            | built, not yet verified  |
-| `get_fitness_age`      | ✅            | built, not yet verified  |
+| `get_fitness_age`      | ✅            | ✅ verified (2026-12-08) |
 | `get_vo2_max`          | ✅            | built, not yet verified  |
 
 "Built" means mapped from the official OpenAPI document and tested against synthetic fixtures. A tool is marked verified only after it has been checked against the live API.
